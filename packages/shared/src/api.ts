@@ -118,6 +118,34 @@ export interface AppDto {
 
 // ---------- Orders ----------
 
+export type DigitalPurchaseInput =
+  | { kind: 'card'; categoryId: string; cardId: string }
+  | { kind: 'topup'; steamLogin: string; amount: string }
+  | { kind: 'gift'; appId: number; subId: number; region: string; inviteUrl: string };
+
+export interface DigitalOfferDto {
+  id: string;
+  name: string;
+  priceKopecks: number;
+}
+
+export interface DigitalEditionDto {
+  subId: number;
+  name: string;
+  regions: { region: string; priceKopecks: number }[];
+}
+
+export interface DigitalCatalogDto {
+  enabled: boolean;
+  categories: { id: string; name: string }[];
+}
+
+export interface DigitalCheckoutInput {
+  purchase: DigitalPurchaseInput;
+  expectedTotalKopecks: number;
+  paymentMethod: ActivePaymentMethod;
+}
+
 export interface OrderItemDto {
   id: string;
   name: string;
@@ -128,6 +156,7 @@ export interface OrderItemDto {
 
 export interface OrderDto {
   id: number;
+  digital?: { kind: DigitalPurchaseInput['kind']; needsReview: boolean };
   status: OrderStatus;
   /** At least one app, in the order the buyer added them. */
   items: OrderItemDto[];

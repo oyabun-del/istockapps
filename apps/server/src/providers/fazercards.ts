@@ -1,22 +1,38 @@
 import { z } from 'zod';
 
 const BASE = 'https://api.fzr.cards/api/v2';
-const purchaseSchemas = {
-  card: z.object({ kind: z.literal('card'), categoryId: z.string(), cardId: z.string() }),
-  topup: z.object({ kind: z.literal('topup'), steamLogin: z.string(), amount: z.string() }),
-  gift: z.object({
+export const fazerPurchaseSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('card'), categoryId: z.string(), cardId: z.string() }),
+  z.object({ kind: z.literal('topup'), steamLogin: z.string(), amount: z.string() }),
+  z.object({
     kind: z.literal('gift'), appId: z.number(), subId: z.number(), region: z.string(), inviteUrl: z.string(),
   }),
-};
-export const fazerPurchaseSchema = z.discriminatedUnion('kind', Object.values(purchaseSchemas) as [
-  typeof purchaseSchemas.card, typeof purchaseSchemas.topup, typeof purchaseSchemas.gift,
 ]);
 export type FazerPurchase = z.infer<typeof fazerPurchaseSchema>;
 
 const orderId = z.string().regex(/^ord-\d+$/);
 const orderResponse = z.object({
-  order: z.object({ id: orderId, status: z.string(), payload: z.unknown().optional() }),
+  order: z.object({ id: orderId, status: z.string(), cards: z.unknown().optional(), payload: z.unknown().optional() }),
 });
+export type FazerOrder = z.infer<typeof orderResponse>['order'];
+
+const cardList = z.array(z.union([
+  z.string(),
+  z.object({ code: z.string() }),
+  z.object({ pin: z.string() }),
+]));
+const cardPayload = z.object({ cards: z.unknown().optional(), codes: z.unknown().optional() });
+
+export function redemptionCodes(order: FazerOrder): string[] {
+  const payload = cardPayload.safeParse(order.payload);
+  for (const candidate of [order.cards, payload.data?.cards, payload.data?.codes]) {
+    const parsed = cardList.safeParse(candidate);
+    if (!parsed.success) continue;
+    const codes = parsed.data.map((card) => typeof card === 'string' ? card : 'code' in card ? card.code : card.pin);
+    if (codes.some((code) => code.trim())) return codes.filter((code) => code.trim());
+  }
+  return [];
+}
 const amount = z.string().regex(/^\d+(?:\.\d+)?$/);
 
 export class FazerCards {

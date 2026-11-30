@@ -8,6 +8,10 @@ export function useReorder(order: OrderDto): () => void {
   const navigate = useNavigate();
   return () => {
     hapticImpact('light');
+    if (order.digital) {
+      navigate('/digital');
+      return;
+    }
     cartStore.addMany(order.items.map((item) => item.id));
     navigate('/cart');
   };

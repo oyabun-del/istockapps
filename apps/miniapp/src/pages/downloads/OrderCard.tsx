@@ -57,6 +57,9 @@ function ReorderButton({ order }: { order: OrderDto }) {
 }
 
 function Actions({ order }: { order: OrderDto }) {
+  if (order.digital && isPaidStatus(order.status)) {
+    return <ActionLink to={`/orders/${order.id}`} icon="chevron_right" isPrimary>Открыть заказ</ActionLink>;
+  }
   switch (order.status) {
     case 'awaiting_payment':
       return order.paymentUrl ? (

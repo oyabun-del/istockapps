@@ -7,6 +7,7 @@ import { getStartParam } from './lib/telegram';
 import { AppPage } from './pages/app/AppPage';
 import { CartPage } from './pages/cart/CartPage';
 import { CatalogPage } from './pages/catalog/CatalogPage';
+import { DigitalPage } from './pages/digital/DigitalPage';
 import { DownloadsPage } from './pages/downloads/DownloadsPage';
 import { SubscriptionGate } from './pages/gate/SubscriptionGate';
 import { GuidePage } from './pages/guide/GuidePage';
@@ -38,6 +39,7 @@ export function AppRoutes() {
       <StartParamRedirect />
       <Routes>
         <Route path="/" element={<CatalogPage />} />
+        <Route path="/digital" element={<DigitalPage />} />
         <Route path="/apps/:appId" element={<AppPage />} />
         <Route path="/cart" element={<CartPage />} />
         <Route path="/orders" element={<DownloadsPage />} />

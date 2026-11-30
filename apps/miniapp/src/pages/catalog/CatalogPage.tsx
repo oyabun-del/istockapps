@@ -2,6 +2,7 @@ import { discountTierFor, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
 import { ErrorState, EmptyState, Skeleton } from '../../components/ui/StateViews';
@@ -27,6 +28,7 @@ export function CatalogPage() {
   const query = { q: debouncedSearch || undefined, category: category === ALL_CATEGORY ? undefined : category };
   const categories = useQuery({ queryKey: queryKeys.categories, queryFn: api.categories, staleTime: Infinity });
   const apps = useQuery({ queryKey: queryKeys.apps(query), queryFn: () => api.apps(query), placeholderData: (prev) => prev });
+  const digital = useQuery({ queryKey: ['digital-catalog'], queryFn: api.digitalCatalog, staleTime: 60_000 });
 
   const cartIds = useCartIds();
   const addToCart = useAddToCart();
@@ -43,6 +45,11 @@ export function CatalogPage() {
 
   return (
     <Page subtitle="Каталог">
+      {digital.data?.enabled && (
+        <Link to="/digital" className="mb-space-md rounded-xl bg-surface-container-high p-space-md text-label-lg text-primary">
+          Steam и подарочные карты
+        </Link>
+      )}
       <div className="flex flex-col gap-space-sm">
         <SearchBar value={search} onChange={setSearch} />
         <CategoryChips categories={categories.data ?? []} activeId={category} onSelect={setCategory} />

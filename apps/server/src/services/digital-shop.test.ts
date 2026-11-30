@@ -40,4 +40,23 @@ describe('digital shop quotes', () => {
       .rejects.toMatchObject({ code: 'VALIDATION_ERROR' });
     expect(api.canRefill).toHaveBeenCalledWith('buyer');
   });
+
+  it('quotes the selected Steam Gift and converts RUB topups with the supplier rate', async () => {
+    const { shop } = setup();
+    await expect(shop.games()).resolves.toEqual([{ appid: 42, name: 'Test game' }]);
+    await expect(shop.editions(42)).resolves.toMatchObject([{ regions: [{ region: 'KZ', priceKopecks: 22_000 }] }]);
+    await expect(shop.quote({ kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' }))
+      .resolves.toMatchObject({ priceKopecks: 22_000 });
+    await expect(shop.quote({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' }))
+      .resolves.toMatchObject({ priceKopecks: 11_000 });
+  });
+
+  it('lets operators roll out cards independently of the Steam products', async () => {
+    const { api } = setup();
+    const cardsOnly = new DigitalShop(api, 100, 0, ['card']);
+    await expect(cardsOnly.cards('pubg_mobile')).resolves.toHaveLength(1);
+    await expect(cardsOnly.quote({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' }))
+      .rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(api.canRefill).not.toHaveBeenCalled();
+  });
 });

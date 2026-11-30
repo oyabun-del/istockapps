@@ -11,6 +11,7 @@ import { CispayProvider } from '../providers/payment/cispay-provider.js';
 import { PaymentRouter, type PaymentRoute } from '../providers/payment/payment-router.js';
 import { PlategaProvider } from '../providers/payment/platega-provider.js';
 import { CODE_POLL_MIN_INTERVAL_MS } from '../services/delivery-service.js';
+import { DigitalShop } from '../services/digital-shop.js';
 import { OrderService } from '../services/order-service.js';
 import { SubscriptionService } from '../services/subscription-service.js';
 import { BOT_TOKEN, BUYER, OTHER_USER, createPaidOrder, createTestContext, type TestContext } from '../test/fixtures.js';
@@ -156,6 +157,48 @@ describe('catalog', () => {
   it('lists SBP and card as the payment methods', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/payment-methods', headers: authHeader() });
     expect(response.json().data).toEqual([{ method: 'SBP' }, { method: 'CARD' }]);
+  });
+});
+
+describe('digital checkout through HTTP', () => {
+  const purchase = { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' };
+  const cards = vi.fn().mockResolvedValue([{ card_id: 'uc60', name: '60 UC', price_usd: '1' }]);
+
+  beforeEach(async () => {
+    await app.close();
+    const shop = new DigitalShop({ cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() }, 100, 0);
+    app = await buildApp(baseDeps({ digital: {
+      shop,
+      readCodes: vi.fn().mockResolvedValue(['PRIVATE-CODE']),
+    } }));
+  });
+
+  it('creates a payable order and refuses to expose a code before delivery or to a different buyer', async () => {
+    const headers = authHeader();
+    const quote = await app.inject({ method: 'POST', url: '/api/digital/quote', headers, payload: { purchase } });
+    expect(quote.json()).toMatchObject({ success: true, data: { priceKopecks: 10_000 } });
+
+    const payload = { purchase, paymentMethod: 'SBP', expectedTotalKopecks: 10_000 };
+    const created = await app.inject({ method: 'POST', url: '/api/digital/orders', headers, payload });
+    expect(created.json()).toMatchObject({ success: true, data: { status: 'awaiting_payment', digital: { kind: 'card' } } });
+    const { id } = created.json().data;
+    expect((await app.inject({ method: 'POST', url: '/api/digital/orders', headers, payload })).json().data.id).toBe(id);
+    expect((await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers })).statusCode).toBe(409);
+
+    await ctx.repos.orders.transition(id, ['awaiting_payment'], { status: 'paid', paidAt: new Date() });
+    expect((await app.inject({ method: 'POST', url: `/api/orders/${id}/confirm-download`, headers })).statusCode).toBe(409);
+    await ctx.repos.orders.transition(id, ['paid'], { status: 'completed', digitalState: 'completed', digitalRef: 'ord-42' });
+    const denied = await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers: authHeader(OTHER_USER) });
+    expect(denied.statusCode).toBe(404);
+    const delivered = await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers });
+    expect(delivered.headers['cache-control']).toBe('no-store');
+    expect(delivered.json().data).toEqual({ codes: ['PRIVATE-CODE'] });
+  });
+
+  it('rejects a stale buyer price', async () => {
+    const result = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
+      payload: { purchase, paymentMethod: 'SBP', expectedTotalKopecks: 50 } });
+    expect(result.json()).toMatchObject({ success: false, error: { code: 'PRICE_CHANGED' } });
   });
 });
 

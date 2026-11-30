@@ -10,6 +10,7 @@ import { InstalliosCatalogProvider } from './providers/catalog/installios-catalo
 import { MockCatalogProvider } from './providers/catalog/mock-catalog-provider.js';
 import type { DeliveryProvider } from './providers/delivery/delivery-provider.js';
 import { MockDeliveryProvider } from './providers/delivery/mock-delivery-provider.js';
+import { FazerCards, redemptionCodes } from './providers/fazercards.js';
 import { InstalliosClient } from './providers/installios/installios-client.js';
 import { InstalliosDeliveryProvider } from './providers/installios/installios-delivery-provider.js';
 import { MockPaymentProvider } from './providers/payment/mock-payment-provider.js';
@@ -18,6 +19,7 @@ import type { PaymentGateway } from './providers/payment/payment-provider.js';
 import { PaymentRouter, type PaymentRoute } from './providers/payment/payment-router.js';
 import { PlategaProvider } from './providers/payment/platega-provider.js';
 import { createPrismaRepositories } from './repositories/prisma/prisma-repositories.js';
+import { PrismaDigitalJobs } from './repositories/prisma/digital-jobs.js';
 import type { Repositories } from './repositories/repositories.js';
 import { BroadcastRunner } from './services/broadcast-runner.js';
 import { BroadcastService } from './services/broadcast-service.js';
@@ -25,6 +27,8 @@ import { ChannelInfoService } from './services/channel-info-service.js';
 import { CheckoutGate } from './services/checkout-gate.js';
 import { DailyReportScheduler } from './services/daily-report-scheduler.js';
 import { DeliveryService } from './services/delivery-service.js';
+import { DigitalFulfillment } from './services/digital-fulfillment.js';
+import { DigitalShop } from './services/digital-shop.js';
 import { NotificationService } from './services/notification-service.js';
 import { OrderService } from './services/order-service.js';
 import { PartnerAdminService } from './services/partner-admin-service.js';
@@ -129,6 +133,19 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     webAppUrl: env.WEBAPP_URL,
     logger,
   });
+  const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
+  const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
+    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, env.FAZERCARDS_MARKUP_BPS)
+    : undefined;
+  const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
+    logger.warn({ orderId: id }, 'FazerCards order requires manual review');
+    void notifications.notifyAdmins(`Заказ #${id}: выдача FazerCards требует ручной проверки.`).catch(() => {
+      logger.warn({ orderId: id }, 'Failed to notify admins about FazerCards order');
+    });
+  });
+  const digitalReconciler = fulfillment && new PaymentReconciler({
+    orders: { reconcilePayments: () => fulfillment.reconcile() }, logger, intervalMs: 15_000,
+  });
   const subscription = new SubscriptionService({
     channel: env.REQUIRED_CHANNEL,
     isRequired: env.REQUIRE_CHANNEL_SUBSCRIPTION,
@@ -167,6 +184,13 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     orders,
     checkout,
     deliveryLimits: deliveryLimitsOf(env),
+    digital: fazer ? {
+      shop: digitalShop,
+      readCodes: async (ref) => {
+        const order = await fazer.status(ref);
+        return order.id === ref && order.status === 'completed' ? redemptionCodes(order) : [];
+      },
+    } : undefined,
     delivery: new DeliveryService({ repos, delivery, notifications, logger, expectedLimits: deliveryLimitsOf(env) }),
     subscription,
     miniappDir: env.SERVE_MINIAPP ? MINIAPP_DIST : null,
@@ -210,14 +234,16 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
       installiosCatalog?.start();
       broadcastRunner.start();
       paymentReconciler.start();
+      digitalReconciler?.start();
       dailyReport.start();
     },
     stop: async () => {
       installiosCatalog?.stop();
       broadcastRunner.stop();
       paymentReconciler.stop();
+      digitalReconciler?.stop();
       dailyReport.stop();
-      await Promise.all([broadcastRunner.idle(), paymentReconciler.idle(), dailyReport.idle()]);
+      await Promise.all([broadcastRunner.idle(), paymentReconciler.idle(), digitalReconciler?.idle(), dailyReport.idle()]);
     },
   };
 

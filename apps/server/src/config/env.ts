@@ -155,6 +155,9 @@ const envSchema = z
     INSTALLIOS_API_BASE: httpsUrl.default('https://api.installios.ru/v1'),
     /** Partner key; server-to-server only, never sent to the Mini App. */
     INSTALLIOS_API_KEY: z.string().trim().min(16, 'INSTALLIOS_API_KEY looks too short').optional(),
+    FAZERCARDS_API_KEY: z.string().trim().min(1).optional(),
+    FAZERCARDS_RETAIL_RUB_PER_USD: z.coerce.number().positive().max(1000).optional(),
+    FAZERCARDS_MARKUP_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
     /** Price of every Install-IOS app in rubles, unless INSTALLIOS_PRICES overrides it. */
     INSTALLIOS_DEFAULT_PRICE_RUB: rublesSchema.optional(),
     /** Per-app prices in rubles: {"app_…": 299}. */

@@ -6,6 +6,9 @@ export function toOrderDto(order: Order): OrderDto {
   const isAwaitingPayment = order.status === 'awaiting_payment';
   return {
     id: order.id,
+    ...(order.digitalRequest && { digital: {
+      kind: order.digitalRequest.kind, needsReview: order.digitalState === 'review',
+    } }),
     status: order.status,
     items: order.items.map((item) => ({
       id: item.appId,

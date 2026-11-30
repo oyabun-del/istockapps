@@ -1,0 +1,108 @@
+import { ACTIVE_PAYMENT_METHODS, MAX_ORDER_TOTAL_KOPECKS } from '@istock/shared';
+import { orderIdParamSchema } from '@istock/shared/schemas';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { z } from 'zod';
+import { AppError } from '../../lib/app-error.js';
+import type { Repositories } from '../../repositories/repositories.js';
+import type { DigitalShop } from '../../services/digital-shop.js';
+import { getOwnedOrder } from '../../services/order-access.js';
+import type { OrderService } from '../../services/order-service.js';
+import { requireUser } from '../auth.js';
+import { toOrderDto } from '../dto.js';
+import { ok } from '../envelope.js';
+import { parseInput } from '../validation.js';
+
+const sku = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
+const steamId = z.number().int().positive().max(4_294_967_295);
+const purchase = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('card'), categoryId: sku, cardId: sku }),
+  z.object({
+    kind: z.literal('topup'),
+    steamLogin: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.-]+$/),
+    amount: z.string().regex(/^\d{1,5}(?:\.\d{1,2})?$/)
+      .refine((value) => Number(value) >= 100 && Number(value) <= 10_000, 'Допустимая сумма от 100 до 10 000 ₽')
+      .transform((value) => Number(value).toFixed(2)),
+  }),
+  z.object({
+    kind: z.literal('gift'), appId: steamId, subId: steamId,
+    region: z.string().regex(/^[A-Z]{2,8}$/),
+    inviteUrl: z.string().trim().max(200).regex(/^https:\/\/s\.team\/p\/[a-zA-Z0-9-]+\/[a-zA-Z0-9-]+\/?$/),
+  }),
+]);
+const quoteInput = z.object({ purchase });
+const checkoutInput = z.object({
+  purchase,
+  expectedTotalKopecks: z.number().int().positive().max(MAX_ORDER_TOTAL_KOPECKS),
+  paymentMethod: z.enum(ACTIVE_PAYMENT_METHODS),
+});
+const limitPerBuyer = {
+  max: 10, timeWindow: '1 minute', hook: 'preHandler' as const,
+  keyGenerator: (request: FastifyRequest) => String(request.tgUser?.id ?? request.ip),
+};
+const limited = { config: { rateLimit: limitPerBuyer } };
+
+export interface DigitalRoutesDeps {
+  shop?: DigitalShop;
+  readCodes(ref: string): Promise<string[]>;
+}
+
+function requireDigital(digital?: DigitalRoutesDeps): DigitalRoutesDeps {
+  if (!digital) throw new AppError('NOT_FOUND', 'Цифровые товары сейчас недоступны.');
+  return digital;
+}
+
+function requireShop(digital?: DigitalRoutesDeps): DigitalShop {
+  if (!digital?.shop) throw new AppError('NOT_FOUND', 'Цифровые товары сейчас недоступны.');
+  return digital.shop;
+}
+
+async function providerCall<T>(call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (error instanceof AppError) throw error;
+    throw new AppError('CATALOG_PROVIDER_ERROR', 'FazerCards временно недоступен. Попробуйте позже.');
+  }
+}
+
+export function registerDigitalRoutes(app: FastifyInstance, deps: {
+  digital?: DigitalRoutesDeps; orders: OrderService; repos: Repositories;
+}): void {
+  const { digital } = deps;
+  app.get('/digital', async () => ok({ enabled: Boolean(digital?.shop), categories: digital?.shop?.categories() ?? [] }));
+  app.get('/digital/cards/:category', limited, async (request) => {
+    const { category } = parseInput(z.object({ category: sku }), request.params);
+    return ok(await providerCall(() => requireShop(digital).cards(category)));
+  });
+  app.get('/digital/games', limited, async () => ok(await providerCall(() => requireShop(digital).games())));
+  app.get('/digital/games/:appId', limited, async (request) => {
+    const { appId } = parseInput(z.object({ appId: z.coerce.number().pipe(steamId) }), request.params);
+    return ok(await providerCall(() => requireShop(digital).editions(appId)));
+  });
+  app.post('/digital/quote', limited, async (request, reply) => {
+    const input = parseInput(quoteInput, request.body);
+    const item = await providerCall(() => requireShop(digital).quote(input.purchase));
+    reply.header('cache-control', 'no-store');
+    return ok({ name: item.appName, priceKopecks: item.priceKopecks });
+  });
+  app.post('/digital/orders', limited, async (request) => {
+    const input = parseInput(checkoutInput, request.body);
+    const item = await providerCall(() => requireShop(digital).quote(input.purchase));
+    return ok(toOrderDto(await deps.orders.createDigitalOrder(
+      requireUser(request), input.purchase, item, input.paymentMethod, input.expectedTotalKopecks,
+    )));
+  });
+  app.get('/digital/orders/:id/codes', limited, async (request, reply) => {
+    reply.header('cache-control', 'no-store');
+    const { id } = parseInput(orderIdParamSchema, request.params);
+    const order = await getOwnedOrder(deps.repos.orders, requireUser(request).id, id);
+    if (order.digitalRequest?.kind !== 'card' || order.status !== 'completed' || !order.digitalRef || order.isSandbox) {
+      throw new AppError('INVALID_STATE', 'Код пока недоступен.');
+    }
+    const codes = await requireDigital(digital).readCodes(order.digitalRef).catch(() => {
+      throw new AppError('DELIVERY_PROVIDER_ERROR', 'Не удалось получить код. Попробуйте позже.');
+    });
+    if (!codes.length) throw new AppError('DELIVERY_PROVIDER_ERROR', 'Код временно недоступен. Напишите в поддержку.');
+    return ok({ codes });
+  });
+}

@@ -77,7 +77,9 @@ export class NotificationService {
         order.userId,
         `${order.paymentMethod === 'PROMO' ? '🎁 Промокод применён' : '✅ Оплата получена'}: ` +
           `<b>${escapeHtml(describeApps(order))}</b>\n` +
-          (order.items.length > 1
+            (order.digitalRequest
+              ? 'Заказ выдаётся автоматически. Следите за статусом на странице заказа.'
+              : order.items.length > 1
             ? 'Откройте заказ, чтобы скачать приложения и активировать их.'
             : 'Откройте заказ, чтобы скачать приложение и активировать его.'),
         { text: `Открыть заказ #${order.id}`, webAppUrl: `${this.deps.webAppUrl}#/orders/${order.id}` },

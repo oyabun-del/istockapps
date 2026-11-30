@@ -69,13 +69,13 @@ export class DeliveryService {
   }
 
   async getDelivery(userId: number, orderId: number): Promise<DeliveryDto> {
-    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    const order = await this.getAppOrder(userId, orderId);
     if (!isPaidStatus(order.status)) throw new AppError('INVALID_STATE', 'Заказ ещё не оплачен');
     return toDeliveryDto(await this.refresh(order), this.now());
   }
 
   async confirmDownload(userId: number, orderId: number): Promise<Order> {
-    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    const order = await this.getAppOrder(userId, orderId);
     if (order.status !== 'paid') {
       if (isPaidStatus(order.status)) return order; // already confirmed: idempotent
       throw new AppError('INVALID_STATE', 'Заказ ещё не оплачен');
@@ -86,7 +86,7 @@ export class DeliveryService {
   }
 
   async getCredentials(userId: number, orderId: number): Promise<CredentialsDto> {
-    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    const order = await this.getAppOrder(userId, orderId);
     if (!CREDENTIAL_STATUSES.includes(order.status)) {
       throw new AppError('INVALID_STATE', 'Сначала скачайте приложение и подтвердите загрузку');
     }
@@ -161,7 +161,7 @@ export class DeliveryService {
   }
 
   async complete(userId: number, orderId: number): Promise<Order> {
-    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    const order = await this.getAppOrder(userId, orderId);
     if (order.status === 'completed') return order;
     if (order.status === 'credentials_issued' && !order.codeReceivedAt) {
       throw new AppError('INVALID_STATE', 'Сначала введите код подтверждения');
@@ -180,7 +180,7 @@ export class DeliveryService {
 
   /** Codes are for signing in during activation only: once the buyer confirmed the app works, they are closed. */
   private async codeOrder(userId: number, orderId: number): Promise<Order> {
-    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    const order = await this.getAppOrder(userId, orderId);
     if (order.status === 'completed') {
       throw new AppError('INVALID_STATE', 'Активация уже завершена, код больше не нужен.');
     }
@@ -191,6 +191,12 @@ export class DeliveryService {
   }
 
   /** Unlocks the last step once; repeated and concurrent calls keep the first time. */
+  private async getAppOrder(userId: number, orderId: number): Promise<Order> {
+    const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    if (order.digitalRequest) throw new AppError('INVALID_STATE', 'Выдача этого заказа выполняется автоматически.');
+    return order;
+  }
+
   private async markCodeStepDone(order: Order, event: 'code_received' | 'code_skipped'): Promise<Order> {
     if (order.codeReceivedAt) return order;
     const updated = await this.deps.repos.orders.markCodeReceived(order.id, this.now());

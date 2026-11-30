@@ -17,6 +17,7 @@ import { registerAuth } from './auth.js';
 import { ok } from './envelope.js';
 import { registerErrorHandling } from './error-handler.js';
 import { registerApiRoutes } from './routes/api-routes.js';
+import { registerDigitalRoutes, type DigitalRoutesDeps } from './routes/digital-routes.js';
 import { devRoutes } from './routes/dev-routes.js';
 import { webhookRoutes } from './routes/webhook-routes.js';
 
@@ -60,6 +61,7 @@ export interface AppDeps {
   /** Payments mode and promo codes. */
   checkout: CheckoutGate;
   delivery: DeliveryService;
+  digital?: DigitalRoutesDeps;
   subscription: SubscriptionService;
   /** Built Mini App to serve from "/", if present. */
   miniappDir?: string | null;
@@ -88,6 +90,7 @@ export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger
     async (api) => {
       registerAuth(api, { botToken: deps.botToken, subscription: deps.subscription, devUserId: deps.devUserId });
       registerApiRoutes(api, deps);
+      registerDigitalRoutes(api, deps);
     },
     { prefix: '/api' },
   );

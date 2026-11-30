@@ -9,6 +9,7 @@ export interface DigitalJob {
   state: DigitalState;
   ref: string | null;
   paidAt: Date;
+  leaseUntil?: Date;
 }
 
 export interface DigitalResult {

@@ -1,4 +1,6 @@
 import type { OrderStatus, PaymentMethod, PromoKind } from '@istock/shared';
+import type { FazerPurchase } from '../providers/fazercards.js';
+import type { DigitalState } from '../services/digital-fulfillment.js';
 
 export interface User {
   id: number;
@@ -41,6 +43,9 @@ export interface Order {
   deliveryRef: string | null;
   /** Last known delivery deadline from the delivery API. */
   deliveryExpiresAt: Date | null;
+  digitalRequest?: FazerPurchase;
+  digitalState?: DigitalState;
+  digitalRef?: string;
   /** The buyer received a login code (or said Apple did not ask for one); unlocks the last step. */
   codeReceivedAt: Date | null;
   paidAt: Date | null;
@@ -59,7 +64,7 @@ export type NewOrder = Pick<
   | 'paymentMethod'
   | 'status'
 > &
-  Partial<Pick<Order, 'promoCodeId'>>;
+  Partial<Pick<Order, 'promoCodeId' | 'digitalRequest' | 'digitalState'>>;
 
 export type OrderPatch = Partial<
   Pick<
@@ -71,6 +76,8 @@ export type OrderPatch = Partial<
     | 'isSandbox'
     | 'deliveryRef'
     | 'deliveryExpiresAt'
+    | 'digitalState'
+    | 'digitalRef'
     | 'codeReceivedAt'
     | 'paidAt'
     | 'completedAt'

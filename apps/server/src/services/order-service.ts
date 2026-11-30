@@ -20,6 +20,7 @@ import { AppError, getErrorMessage } from '../lib/app-error.js';
 import { KeyedLock } from '../lib/keyed-lock.js';
 import type { Logger } from '../lib/logger.js';
 import type { CatalogProvider } from '../providers/catalog/catalog-provider.js';
+import type { FazerPurchase } from '../providers/fazercards.js';
 import type { PaymentGateway, PaymentState, PaymentStatus } from '../providers/payment/payment-provider.js';
 import type { Repositories } from '../repositories/repositories.js';
 import { promoLimitError, type CheckoutGate } from './checkout-gate.js';
@@ -183,6 +184,42 @@ export class OrderService {
         apps: order.items.length,
         ...(promo ? { promo: promo.code } : {}),
       });
+      return this.openPayment(order, user);
+    });
+  }
+
+  /** One payable digital product and one invoice. A supplier order can only start after payment. */
+  async createDigitalOrder(
+    user: User, purchase: FazerPurchase, item: NewOrder['items'][number],
+    method: ActivePaymentMethod, expectedTotalKopecks: number,
+  ): Promise<Order> {
+    await this.deps.checkout.authorize(undefined);
+    const total = item.priceKopecks;
+    if (total !== expectedTotalKopecks) {
+      throw new AppError('PRICE_CHANGED', 'Цена обновилась. Проверьте сумму перед оплатой.');
+    }
+    if (!Number.isSafeInteger(total) || total <= 0 || exceedsOrderLimit(total)) {
+      throw new AppError('ORDER_AMOUNT_TOO_LARGE', 'Эту сумму нельзя оплатить в одном заказе.');
+    }
+    if (!(await this.listPaymentMethods()).includes(method) || (method === 'CARD' && total < CARD_MIN_KOPECKS)) {
+      throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Этот способ оплаты недоступен для заказа.');
+    }
+    const { repos } = this.deps;
+    await repos.users.upsert(user);
+    return this.checkoutLocks.run(user.id, async () => {
+      const reuseAfter = new Date(this.now().getTime() - invoiceTtlMs(method));
+      const pending = await repos.orders.findPendingForApps(user.id, [item.appId], reuseAfter);
+      if (pending?.digitalRequest) {
+        const reusable = await this.reusablePendingOrder(pending, method, total);
+        if (reusable) return reusable;
+      }
+      const order = await repos.orders.create({
+        paymentOrderId: randomUUID(), userId: user.id, items: [item],
+        digitalRequest: purchase, digitalState: 'queued',
+        subtotalKopecks: total, amountKopecks: total, discountKopecks: 0,
+        paymentMethod: method, status: 'awaiting_payment',
+      });
+      await this.recordEvent(order.id, 'created', { method, digitalKind: purchase.kind });
       return this.openPayment(order, user);
     });
   }

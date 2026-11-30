@@ -1,14 +1,8 @@
+import type { DigitalPurchaseInput } from '@istock/shared';
 import { z } from 'zod';
 
 const BASE = 'https://api.fzr.cards/api/v2';
-export const fazerPurchaseSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('card'), categoryId: z.string(), cardId: z.string() }),
-  z.object({ kind: z.literal('topup'), steamLogin: z.string(), amount: z.string() }),
-  z.object({
-    kind: z.literal('gift'), appId: z.number(), subId: z.number(), region: z.string(), inviteUrl: z.string(),
-  }),
-]);
-export type FazerPurchase = z.infer<typeof fazerPurchaseSchema>;
+export type FazerPurchase = DigitalPurchaseInput;
 
 const orderId = z.string().regex(/^ord-\d+$/);
 const orderResponse = z.object({

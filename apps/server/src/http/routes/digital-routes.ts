@@ -69,7 +69,9 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
   digital?: DigitalRoutesDeps; orders: OrderService; repos: Repositories;
 }): void {
   const { digital } = deps;
-  app.get('/digital', async () => ok({ enabled: Boolean(digital?.shop), categories: digital?.shop?.categories() ?? [] }));
+  app.get('/digital', async () => ok({
+    enabled: Boolean(digital?.shop), kinds: digital?.shop?.kinds ?? [], categories: digital?.shop?.categories() ?? [],
+  }));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);
     return ok(await providerCall(() => requireShop(digital).cards(category)));

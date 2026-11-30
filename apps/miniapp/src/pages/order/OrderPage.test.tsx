@@ -94,6 +94,17 @@ describe('digital orders', () => {
     expect(await screen.findByText('Заказ выполняется автоматически')).toBeInTheDocument();
     expect(iosDelivery).not.toHaveBeenCalled();
   });
+
+  it('shows the activation code immediately for a completed digital card', async () => {
+    vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
+      status: 'completed', digital: { kind: 'card', needsReview: false },
+    }));
+    const codes = vi.spyOn(api, 'digitalCodes').mockResolvedValue({ codes: ['PRIVATE-CODE'] });
+    renderOrder();
+
+    expect(await screen.findByText('PRIVATE-CODE')).toBeInTheDocument();
+    expect(codes).toHaveBeenCalledWith(7);
+  });
 });
 
 describe('OrderPage after the invoice closed', () => {

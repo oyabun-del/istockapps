@@ -14,18 +14,20 @@ const FIELD = 'w-full rounded-lg border border-outline-variant bg-surface-contai
 const LABEL = 'flex flex-col gap-1 text-label-lg';
 
 export function DigitalPage() {
-  const [mode, setMode] = useState<Mode>('card');
+  const [selected, setMode] = useState<Mode>('card');
   const catalog = useQuery({ queryKey: ['digital-catalog'], queryFn: api.digitalCatalog, staleTime: 60_000 });
+  const kinds = catalog.data?.kinds ?? [];
+  const mode = kinds.includes(selected) ? selected : kinds[0];
 
   return (
     <Page subtitle="Цифровые товары" hasBackButton>
       <h1 className="mb-space-lg text-headline-md">Цифровые товары</h1>
       {catalog.isPending && <p>Загружаем каталог…</p>}
       {catalog.isError && <ErrorState message={errorMessage(catalog.error)} onRetry={() => void catalog.refetch()} />}
-      {catalog.data && (catalog.data.enabled ? (
+      {catalog.data && (catalog.data.enabled && mode ? (
         <>
           <nav aria-label="Виды товаров" className="mb-space-lg flex flex-wrap gap-2">
-            {(Object.keys(MODES) as Mode[]).map((value) => (
+            {kinds.map((value) => (
               <Button key={value} variant={mode === value ? 'primary' : 'secondary'} aria-pressed={mode === value}
                 onClick={() => setMode(value)}>{MODES[value]}</Button>
             ))}

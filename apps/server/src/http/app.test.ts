@@ -12,6 +12,7 @@ import { PaymentRouter, type PaymentRoute } from '../providers/payment/payment-r
 import { PlategaProvider } from '../providers/payment/platega-provider.js';
 import { CODE_POLL_MIN_INTERVAL_MS } from '../services/delivery-service.js';
 import { DigitalShop } from '../services/digital-shop.js';
+import { DigitalFulfillment, type DigitalJob } from '../services/digital-fulfillment.js';
 import { OrderService } from '../services/order-service.js';
 import { SubscriptionService } from '../services/subscription-service.js';
 import { BOT_TOKEN, BUYER, OTHER_USER, createPaidOrder, createTestContext, type TestContext } from '../test/fixtures.js';
@@ -185,9 +186,33 @@ describe('digital checkout through HTTP', () => {
     expect((await app.inject({ method: 'POST', url: '/api/digital/orders', headers, payload })).json().data.id).toBe(id);
     expect((await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers })).statusCode).toBe(409);
 
-    await ctx.repos.orders.transition(id, ['awaiting_payment'], { status: 'paid', paidAt: new Date() });
+    const order = await ctx.repos.orders.findById(id);
+    if (!order?.paymentId || !order.digitalRequest) throw new Error('Expected a persisted digital invoice');
+    const notice = { paymentId: order.paymentId, status: 'PAID', amountKopecks: 10_000, isSandbox: false } as const;
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['SBP']);
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['SBP']);
+    const paid = await ctx.repos.orders.findById(id);
+    expect(paid).toMatchObject({ status: 'paid', digitalState: 'queued', isSandbox: false });
     expect((await app.inject({ method: 'POST', url: `/api/orders/${id}/confirm-download`, headers })).statusCode).toBe(409);
-    await ctx.repos.orders.transition(id, ['paid'], { status: 'completed', digitalState: 'completed', digitalRef: 'ord-42' });
+    const submit = vi.fn().mockResolvedValue({ id: 'ord-42', status: 'completed', cards: [{ code: 'PRIVATE-CODE' }] });
+    const worker = new DigitalFulfillment({
+      due: async () => {
+        const current = await ctx.repos.orders.findById(id);
+        const due: DigitalJob[] = [];
+        if (current?.status === 'paid' && !current.isSandbox && current.digitalState === 'queued' && current.paidAt) {
+          due.push({ id, paymentOrderId: order.paymentOrderId, request: order.digitalRequest!,
+            state: 'queued', ref: null, paidAt: current.paidAt });
+        }
+        return due;
+      },
+      claim: async () => true,
+      save: async (_, result) => Boolean(await ctx.repos.orders.transition(id, ['paid'], {
+        status: 'completed', digitalState: result.state, digitalRef: result.ref ?? undefined,
+      })),
+    }, { submit, status: vi.fn() }, vi.fn(), ctx.clock.now);
+    await worker.reconcile();
+    await worker.reconcile();
+    expect(submit).toHaveBeenCalledTimes(1);
     const denied = await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers: authHeader(OTHER_USER) });
     expect(denied.statusCode).toBe(404);
     const delivered = await app.inject({ method: 'GET', url: `/api/digital/orders/${id}/codes`, headers });

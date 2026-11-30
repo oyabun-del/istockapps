@@ -158,6 +158,9 @@ const envSchema = z
     FAZERCARDS_API_KEY: z.string().trim().min(1).optional(),
     FAZERCARDS_RETAIL_RUB_PER_USD: z.coerce.number().positive().max(1000).optional(),
     FAZERCARDS_MARKUP_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
+    FAZERCARDS_PRODUCTS: z.string().default('card')
+      .transform((value) => [...new Set(value.split(',').map((kind) => kind.trim()))])
+      .pipe(z.array(z.enum(['card', 'topup', 'gift'])).min(1)),
     /** Price of every Install-IOS app in rubles, unless INSTALLIOS_PRICES overrides it. */
     INSTALLIOS_DEFAULT_PRICE_RUB: rublesSchema.optional(),
     /** Per-app prices in rubles: {"app_…": 299}. */

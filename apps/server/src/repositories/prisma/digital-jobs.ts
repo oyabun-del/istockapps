@@ -18,7 +18,7 @@ export class PrismaDigitalJobs implements DigitalJobs {
           { digitalState: { in: ['submitting', 'processing'] }, digitalNextAt: { lte: now } },
         ],
       },
-      orderBy: [{ digitalNextAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      orderBy: [{ paidAt: 'asc' }, { id: 'asc' }],
       take: 10,
       select: { id: true, paymentOrderId: true, paidAt: true, digitalRequest: true, digitalState: true, digitalRef: true },
     });

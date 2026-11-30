@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { MAX_ORDER_TOTAL_KOPECKS, type DigitalOfferDto } from '@istock/shared';
+import { MAX_ORDER_TOTAL_KOPECKS, type DigitalOfferDto, type DigitalProductKind } from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
 import { placeholderIcon } from '../providers/catalog/placeholder-icon.js';
@@ -25,26 +25,31 @@ export class DigitalShop {
     private readonly api: Pick<FazerCards, 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
     private readonly rubPerDollar: number,
     private readonly markupBps: number,
+    readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
   ) {}
 
   categories() {
-    return Object.entries(CATEGORIES).map(([id, name]) => ({ id, name }));
+    return this.kinds.includes('card') ? Object.entries(CATEGORIES).map(([id, name]) => ({ id, name })) : [];
   }
 
   async cards(category: string): Promise<DigitalOfferDto[]> {
+    this.requireKind('card');
     if (!Object.hasOwn(CATEGORIES, category)) throw this.unavailable();
     return this.cached(`card:${category}`, () => this.loadCards(category));
   }
 
-  games() {
+  async games() {
+    this.requireKind('gift');
     return this.cached('games', () => this.api.games());
   }
 
-  editions(appId: number) {
+  async editions(appId: number) {
+    this.requireKind('gift');
     return this.cached(`game:${appId}`, () => this.loadEditions(appId));
   }
 
   async quote(purchase: FazerPurchase): Promise<OrderItem> {
+    this.requireKind(purchase.kind);
     let name: string;
     let priceKopecks: number;
     switch (purchase.kind) {
@@ -112,6 +117,10 @@ export class DigitalShop {
 
   private unavailable(): AppError {
     return new AppError('NOT_FOUND', 'Это предложение сейчас недоступно.');
+  }
+
+  private requireKind(kind: DigitalProductKind): void {
+    if (!this.kinds.includes(kind)) throw this.unavailable();
   }
 
   private cached<T>(key: string, load: () => Promise<T>): Promise<T> {

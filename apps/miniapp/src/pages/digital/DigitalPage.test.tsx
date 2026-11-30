@@ -6,7 +6,7 @@ import { makeOrder, renderWithProviders } from '../../test/render';
 import { DigitalPage } from './DigitalPage';
 
 it('shows a server quote before creating a gift-card invoice', async () => {
-  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, categories: [{ id: 'pubg_mobile', name: 'PUBG Mobile' }] });
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [{ id: 'pubg_mobile', name: 'PUBG Mobile' }] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 10_000 }]);
   vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'PUBG Mobile · 60 UC', priceKopecks: 10_000 });
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
@@ -27,4 +27,39 @@ it('shows a server quote before creating a gift-card invoice', async () => {
     paymentMethod: 'SBP',
     expectedTotalKopecks: 10_000,
   });
+});
+
+it('quotes a Steam deposit for the entered login and separates the deposit from the total', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card', 'topup'], categories: [] });
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Пополнение Steam · 100.00 ₽', priceKopecks: 11_000 });
+  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Пополнение Steam' }));
+  await userEvent.type(screen.getByLabelText('Логин Steam'), 'buyer');
+  await userEvent.type(screen.getByLabelText('Сумма зачисления, ₽'), '100,00');
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(await screen.findByText(/К оплате 110/)).toBeInTheDocument();
+  expect(quote).toHaveBeenCalledWith({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' });
+});
+
+it('quotes an edition only for a region returned by the supplier and shows its recipient', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card', 'gift'], categories: [] });
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'CARD' }]);
+  vi.spyOn(api, 'digitalGames').mockResolvedValue([{ appid: 42, name: 'Test game' }]);
+  vi.spyOn(api, 'digitalEditions').mockResolvedValue([{ subId: 17, name: 'Standard', regions: [{ region: 'KZ', priceKopecks: 10_000 }] }]);
+  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Test game · Steam Gift (KZ)', priceKopecks: 10_000 });
+  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Игры Steam' }));
+  await screen.findByRole('option', { name: 'Test game' });
+  await userEvent.selectOptions(screen.getByLabelText('Игра'), '42');
+  await screen.findByRole('option', { name: 'Standard' });
+  await userEvent.selectOptions(screen.getByLabelText('Издание'), '17');
+  expect(screen.queryByRole('option', { name: /^RU/ })).not.toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText('Регион аккаунта Steam'), 'KZ');
+  await userEvent.type(screen.getByLabelText('Ссылка-приглашение получателя'), 'https://s.team/p/a/b');
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(await screen.findByText('Получатель — https://s.team/p/a/b')).toBeInTheDocument();
+  expect(quote).toHaveBeenCalledWith({ kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' });
 });

@@ -58,4 +58,29 @@ describe('automatic digital fulfillment', () => {
     expect(api.submit).not.toHaveBeenCalled();
     expect(review).toHaveBeenCalledWith(12);
   });
+
+  it('rechecks after polling fails and never submits a second order', async () => {
+    const current: DigitalJob = { ...job, state: 'processing', ref: 'ord-42' };
+    const { worker, store, api } = setup(current);
+    api.status.mockRejectedValue(new Error('timeout'));
+    await worker.reconcile();
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(store.save).toHaveBeenCalledWith(current, expect.objectContaining({ state: 'processing', ref: 'ord-42', nextAt: expect.any(Date) }));
+  });
+
+  it('requests a review after a supplier refund', async () => {
+    const current: DigitalJob = { ...job, state: 'processing', ref: 'ord-42' };
+    const { worker, api, review } = setup(current);
+    api.status.mockResolvedValue({ id: 'ord-42', status: 'refund' });
+    await worker.reconcile();
+    expect(review).toHaveBeenCalledWith(12);
+  });
+
+  it('completes a top-up after supplier confirmation without waiting for a code', async () => {
+    const current: DigitalJob = { ...job, request: { kind: 'topup', steamLogin: 'buyer', amount: '100.00' } };
+    const { worker, api, store } = setup(current);
+    api.submit.mockResolvedValue({ id: 'ord-42', status: 'completed' });
+    await worker.reconcile();
+    expect(store.save).toHaveBeenCalledWith(current, { state: 'completed', ref: 'ord-42', nextAt: null });
+  });
 });

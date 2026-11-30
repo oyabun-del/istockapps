@@ -122,6 +122,7 @@ export type DigitalPurchaseInput =
   | { kind: 'card'; categoryId: string; cardId: string }
   | { kind: 'topup'; steamLogin: string; amount: string }
   | { kind: 'gift'; appId: number; subId: number; region: string; inviteUrl: string };
+export type DigitalProductKind = DigitalPurchaseInput['kind'];
 
 export interface DigitalOfferDto {
   id: string;
@@ -137,6 +138,7 @@ export interface DigitalEditionDto {
 
 export interface DigitalCatalogDto {
   enabled: boolean;
+  kinds: readonly DigitalProductKind[];
   categories: { id: string; name: string }[];
 }
 

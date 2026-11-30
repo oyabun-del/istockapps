@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FazerCards } from './fazercards.js';
+import { FazerCards, redemptionCodes } from './fazercards.js';
 
 describe('FazerCards', () => {
   it.each([
@@ -22,5 +22,37 @@ describe('FazerCards', () => {
   it('does not expose the upstream error body', async () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ error: 'sensitive data' }, { status: 503 }));
     await expect(new FazerCards('test-key', fetcher).status('ord-42')).rejects.toThrow('FazerCards HTTP 503');
+  });
+
+  it('only lists cards with positive stock that can be purchased individually', async () => {
+    const sku = { name: '60 UC', price_usd: '1.0000', stock: 5, min_order_quantity: 1, max_order_quantity: 5 };
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ ok: true, offers: [
+      { ...sku, card_id: 'available' },
+      { ...sku, card_id: 'bulk-only', min_order_quantity: 2 },
+      { ...sku, card_id: 'sold-out', stock: 0 },
+    ] }));
+    await expect(new FazerCards('test-key', fetcher).cards('pubg_mobile')).resolves.toEqual([
+      { ...sku, card_id: 'available' },
+    ]);
+  });
+
+  it('reads the catalog, regional offers, rates and login eligibility', async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true, games: [{ appid: 42, name: 'Game' }] }))
+      .mockResolvedValueOnce(Response.json({ ok: true, offers: [{ sub_id: 17, name: 'Game', regions: [{ region: 'RU', price: '1' }] }] }))
+      .mockResolvedValueOnce(Response.json({ ok: true, rates: { RUB: 100 } }))
+      .mockResolvedValueOnce(Response.json({ ok: true, can_refill: false }));
+    const api = new FazerCards('test-key', fetcher);
+    await expect(api.games()).resolves.toEqual([{ appid: 42, name: 'Game' }]);
+    await expect(api.editions(42)).resolves.toMatchObject([{ sub_id: 17, regions: [{ region: 'RU' }] }]);
+    await expect(api.rubRate()).resolves.toBe(100);
+    await expect(api.canRefill('buyer')).resolves.toBe(false);
+  });
+
+  it('extracts activation codes from the documented cards field', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      ok: true, order: { id: 'ord-42', status: 'completed', cards: [{ code: 'CODE' }, { pin: 'PIN' }, ''] },
+    }));
+    expect(redemptionCodes(await new FazerCards('test-key', fetcher).status('ord-42'))).toEqual(['CODE', 'PIN']);
   });
 });

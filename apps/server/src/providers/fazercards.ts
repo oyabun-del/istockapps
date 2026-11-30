@@ -1,0 +1,101 @@
+import { z } from 'zod';
+
+const BASE = 'https://api.fzr.cards/api/v2';
+const purchaseSchemas = {
+  card: z.object({ kind: z.literal('card'), categoryId: z.string(), cardId: z.string() }),
+  topup: z.object({ kind: z.literal('topup'), steamLogin: z.string(), amount: z.string() }),
+  gift: z.object({
+    kind: z.literal('gift'), appId: z.number(), subId: z.number(), region: z.string(), inviteUrl: z.string(),
+  }),
+};
+export const fazerPurchaseSchema = z.discriminatedUnion('kind', Object.values(purchaseSchemas) as [
+  typeof purchaseSchemas.card, typeof purchaseSchemas.topup, typeof purchaseSchemas.gift,
+]);
+export type FazerPurchase = z.infer<typeof fazerPurchaseSchema>;
+
+const orderId = z.string().regex(/^ord-\d+$/);
+const orderResponse = z.object({
+  order: z.object({ id: orderId, status: z.string(), payload: z.unknown().optional() }),
+});
+const amount = z.string().regex(/^\d+(?:\.\d+)?$/);
+
+export class FazerCards {
+  constructor(private readonly apiKey: string, private readonly fetcher: typeof fetch = fetch) {}
+
+  private async request<T>(path: string, schema: z.ZodType<T>, body?: object, key?: string): Promise<T> {
+    const response = await this.fetcher(`${BASE}/${path}`, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        Accept: 'application/json',
+        'X-API-Key': this.apiKey,
+        ...(body && { 'Content-Type': 'application/json' }),
+        ...(key && { 'Idempotency-Key': key }),
+      },
+      redirect: 'error',
+      signal: AbortSignal.timeout(10_000),
+      body: body && JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`FazerCards HTTP ${response.status}`);
+    const raw: unknown = await response.json().catch(() => null);
+    if (!z.object({ ok: z.literal(true) }).safeParse(raw).success) throw new Error('FazerCards request failed');
+    const parsed = schema.safeParse(raw);
+    if (!parsed.success) throw new Error('Invalid FazerCards response');
+    return parsed.data;
+  }
+
+  async submit(purchase: FazerPurchase, key: string) {
+    switch (purchase.kind) {
+      case 'card':
+        return (await this.request('giftcards/order', orderResponse, {
+          category_id: purchase.categoryId, card_id: purchase.cardId, quantity: 1,
+        }, key)).order;
+      case 'topup':
+        return (await this.request('steam-topup/order', orderResponse, {
+          steamLogin: purchase.steamLogin, currency: 'RUB', amount: purchase.amount,
+        }, key)).order;
+      case 'gift':
+        return (await this.request('steam-gifts/order', orderResponse, {
+          app_id: purchase.appId, sub_id: purchase.subId, region: purchase.region, invite_url: purchase.inviteUrl,
+        }, key)).order;
+    }
+  }
+
+  async status(id: string) {
+    return (await this.request(`orders/${orderId.parse(id)}`, orderResponse)).order;
+  }
+
+  async cards(category: string) {
+    const result = await this.request(`giftcards/cards?category_id=${encodeURIComponent(category)}`, z.object({
+      offers: z.array(z.object({
+        card_id: z.string(), name: z.string(), stock: z.number(), price_usd: amount,
+        min_order_quantity: z.number(), max_order_quantity: z.number(),
+      })),
+    }));
+    return result.offers.filter((card) => card.stock > 0 && card.min_order_quantity <= 1 && card.max_order_quantity >= 1);
+  }
+
+  async games() {
+    return (await this.request('steam-gifts/games?limit=100', z.object({
+      games: z.array(z.object({ appid: z.number().int().positive(), name: z.string() })),
+    }))).games;
+  }
+
+  async editions(appId: number) {
+    return (await this.request(`steam-gifts/games/${appId}`, z.object({
+      offers: z.array(z.object({
+        sub_id: z.number().int().positive(), name: z.string(),
+        regions: z.array(z.object({ region: z.string(), price: amount })),
+      })),
+    }))).offers;
+  }
+
+  async rubRate() {
+    return (await this.request('steam-topup/rates', z.object({
+      rates: z.object({ RUB: z.number().positive() }),
+    }))).rates.RUB;
+  }
+
+  async canRefill(steamLogin: string) {
+    return (await this.request('steam-topup/check-login', z.object({ can_refill: z.boolean() }), { steamLogin })).can_refill;
+  }
+}

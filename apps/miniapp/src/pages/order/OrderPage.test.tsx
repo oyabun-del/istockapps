@@ -83,6 +83,19 @@ describe('OrderPage while unpaid', () => {
   });
 });
 
+describe('digital orders', () => {
+  it('shows that fulfillment starts automatically and never starts the iOS delivery flow', async () => {
+    vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
+      status: 'paid', digital: { kind: 'gift', needsReview: false },
+    }));
+    const iosDelivery = vi.spyOn(api, 'delivery').mockResolvedValue(delivery());
+    renderOrder();
+
+    expect(await screen.findByText('Заказ выполняется автоматически')).toBeInTheDocument();
+    expect(iosDelivery).not.toHaveBeenCalled();
+  });
+});
+
 describe('OrderPage after the invoice closed', () => {
   it('explains an expired invoice and offers to order again', async () => {
     vi.spyOn(api, 'order').mockResolvedValue(makeOrder({ status: 'expired', paidAt: null }));

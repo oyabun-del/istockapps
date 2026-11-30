@@ -64,7 +64,8 @@ export function useOrder(id: number) {
     queryFn: () => api.order(id),
     refetchInterval: (query) => {
       const order: OrderDto | undefined = query.state.data;
-      return order?.status === 'awaiting_payment' ? ORDER_POLL_MS : false;
+      if (order?.status === 'awaiting_payment') return ORDER_POLL_MS;
+      return order?.status === 'paid' && order.digital && !order.digital.needsReview ? 10_000 : false;
     },
   });
 

@@ -13,6 +13,7 @@ import { useMe, useOrder } from '../../lib/queries';
 import { openTelegramLink } from '../../lib/telegram';
 import { AwaitingPayment } from './AwaitingPayment';
 import { DeliverySteps } from './DeliverySteps';
+import { DigitalDelivery } from './DigitalDelivery';
 import { PaymentClosed, isClosedStatus } from './PaymentClosed';
 
 function OrderHeader({ order }: { order: OrderDto }) {
@@ -117,7 +118,9 @@ function OrderScreen({ id }: { id: number }) {
             {data.status === 'awaiting_payment' && (
               <AwaitingPayment order={data} isRefreshing={isChecking} onRefresh={handleRefresh} />
             )}
-            {isPaidStatus(data.status) && <DeliverySteps order={data} />}
+            {isPaidStatus(data.status) && (data.digital
+              ? <DigitalDelivery order={data} />
+              : <DeliverySteps order={data} />)}
             <SupportRow />
           </>
         )}

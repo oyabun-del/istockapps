@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Page } from '../../components/layout/Page';
 import { Button } from '../../components/ui/Button';
 import { ErrorState } from '../../components/ui/StateViews';
-import { api, errorMessage } from '../../lib/api';
+import { ApiError, api, errorMessage } from '../../lib/api';
 import { queryKeys } from '../../lib/queries';
 
 const CARD_SECTIONS = [
@@ -109,6 +109,12 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
   });
   const create = useMutation({
     mutationFn: (input: DigitalCheckoutInput) => api.digitalOrder(input),
+    onError: (error, input) => {
+      if (!(error instanceof ApiError) || error.code !== 'PRICE_CHANGED') return;
+      quote.mutate(input.purchase);
+      void client.invalidateQueries({ queryKey: ['digital-cards'] });
+      void client.invalidateQueries({ queryKey: ['digital-editions'] });
+    },
     onSuccess: (order) => {
       client.setQueryData(queryKeys.order(order.id), order);
       void client.invalidateQueries({ queryKey: queryKeys.orders });

@@ -41,10 +41,12 @@ export interface SalesStatsDeps {
 const count = (value: number, forms: readonly [string, string, string]) => `${value} ${pluralRu(value, forms)}`;
 
 function salesLines(summary: SalesSummary): string[] {
-  if (summary.paidOrders === 0) return ['Оплаченных заказов нет.'];
+  const stars = summary.starsOrders ? [`⭐ Выручка в Stars: <b>${summary.revenueStars} ⭐</b>, заказов: ${summary.starsOrders}`] : [];
+  if (summary.paidOrders === 0) return stars.length ? stars : ['Оплаченных заказов нет.'];
   const averageKopecks = Math.round(summary.revenueKopecks / summary.paidOrders);
   return [
     `💰 Выручка: <b>${formatRub(summary.revenueKopecks)}</b>`,
+    ...stars,
     `🛒 Оплачено: <b>${count(summary.paidOrders, ['заказ', 'заказа', 'заказов'])}</b>, ` +
       `${count(summary.appsSold, ['приложение', 'приложения', 'приложений'])}`,
     `🧾 Средний чек: ${formatRub(averageKopecks)}`,
@@ -61,6 +63,7 @@ function funnelLines(summary: SalesSummary): string[] {
     `📝 Создано заказов: ${summary.createdOrders}${conversion}`,
     `🙋 Новых пользователей: ${summary.newUsers}`,
     summary.refunds > 0 ? `↩️ Возвраты: ${summary.refunds} на ${formatRub(summary.refundedKopecks)}` : null,
+    summary.refundedStars ? `↩️ Возвраты в Stars: ${summary.refundedStars} ⭐` : null,
     summary.freeOrders > 0
       ? `🎁 Бесплатно по промокоду: ${count(summary.freeOrders, ['заказ', 'заказа', 'заказов'])}, ` +
         formatAppCount(summary.freeApps)

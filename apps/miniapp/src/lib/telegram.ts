@@ -28,6 +28,7 @@ interface TelegramWebApp {
   setBottomBarColor?(color: string): void;
   disableVerticalSwipes?(): void;
   openLink(url: string, options?: { try_instant_view?: boolean }): void;
+  openInvoice?(url: string, callback?: (status: 'paid' | 'cancelled' | 'failed' | 'pending') => void): void;
   openTelegramLink(url: string): void;
   BackButton: TelegramBackButton;
   HapticFeedback: {
@@ -108,6 +109,12 @@ export function openExternalLink(url: string): void {
   const webApp = getWebApp();
   if (webApp) webApp.openLink(url);
   else window.open(url, '_blank', 'noopener,noreferrer');
+}
+
+export function openPaymentLink(url: string, method: string, onClose?: () => void): void {
+  const app = getWebApp();
+  if (method === 'XTR' && app?.openInvoice && supports(app, '6.1')) app.openInvoice(url, onClose);
+  else openExternalLink(url);
 }
 
 /** t.me links (support, channel) open inside Telegram. */

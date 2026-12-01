@@ -112,7 +112,9 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
 
   app.get('/payment-methods', async () => {
     const methods = await deps.orders.listPaymentMethods();
-    const dto: PaymentMethodDto[] = methods.map((method) => ({ method }));
+    const dto: PaymentMethodDto[] = methods.map((method) => method === 'XTR'
+      ? { method, kopecksPerStar: deps.orders.starsRate }
+      : { method });
     return ok(dto);
   });
 

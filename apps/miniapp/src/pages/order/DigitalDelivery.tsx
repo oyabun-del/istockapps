@@ -19,7 +19,8 @@ export function DigitalDelivery({ order }: { order: OrderDto }) {
       ) : !isComplete ? (
         <p>Заказ выполняется автоматически</p>
       ) : !isCard ? (
-        <p>{order.digital?.kind === 'gift' ? 'Подарок отправлен в Steam' : 'Баланс Steam пополнен'}</p>
+        <p>{order.digital?.kind === 'gift' ? 'Подарок отправлен в Steam'
+          : order.digital?.kind === 'stars' ? 'Stars зачислены получателю' : 'Баланс Steam пополнен'}</p>
       ) : (
         <>
           <h2 className="text-headline-sm">Код активации</h2>

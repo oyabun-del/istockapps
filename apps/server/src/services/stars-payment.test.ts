@@ -1,4 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { silentLogger } from '../lib/logger.js';
+import { BUYER, createTestContext } from '../test/fixtures.js';
+import { NotificationService } from './notification-service.js';
+import { OrderService } from './order-service.js';
 import { matchesStarsCheckout, starsForKopecks } from './stars-payment.js';
 
 describe('Telegram Stars checkout', () => {
@@ -15,4 +19,57 @@ describe('Telegram Stars checkout', () => {
     expect(matchesStarsCheckout(invoice, { ...payment, currency: 'RUB' })).toBe(false);
     expect(matchesStarsCheckout(invoice, { ...payment, payload: 'other' })).toBe(false);
   });
+});
+
+function setup() {
+  const ctx = createTestContext();
+  const send = vi.fn().mockResolvedValue(undefined);
+  const refund = vi.fn().mockResolvedValue(undefined);
+  const orders = new OrderService({
+    ...ctx,
+    notifications: new NotificationService({
+      sender: ctx.sender, adminIds: [], webAppUrl: 'https://app.example', logger: silentLogger, instruction: { send },
+    }),
+    logger: silentLogger, now: ctx.clock.now, returnUrl: () => 'https://app.example',
+    acceptSandboxPayments: false,
+    stars: { kopecksPerStar: 100, createInvoice: vi.fn().mockResolvedValue('https://t.me/$test'), refund },
+  });
+  return { ctx, orders, send, refund };
+}
+
+it('reserves one checkout and sends one video when the verified charge arrives twice', async () => {
+  const { ctx, orders, send } = setup();
+  const order = await orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'XTR' });
+  expect(order.paymentUrl).toBe('https://t.me/$test');
+  const payment = { userId: BUYER.id, amount: order.amountStars!, currency: 'XTR', payload: order.paymentOrderId };
+  await expect(orders.approveStarsCheckout(payment, 'first')).resolves.toBe(true);
+  await expect(orders.approveStarsCheckout(payment, 'second')).resolves.toBe(false);
+  await expect(orders.getOrder(BUYER.id, order.id)).resolves.toMatchObject({ status: 'awaiting_payment' });
+  await orders.receiveStarsPayment({ ...payment, amount: payment.amount - 1 }, 'wrong', false);
+  expect(send).not.toHaveBeenCalled();
+  await Promise.all([
+    orders.receiveStarsPayment(payment, 'charge', false),
+    orders.receiveStarsPayment(payment, 'charge', false),
+  ]);
+  expect(send).toHaveBeenCalledExactlyOnceWith(BUYER.id);
+  await expect(orders.getOrder(BUYER.id, order.id)).resolves.toMatchObject({ status: 'paid', paymentId: 'charge' });
+  const stats = await ctx.repos.stats.summary({ from: null, to: new Date(ctx.clock.now().getTime() + 1) });
+  expect(stats).toMatchObject({ revenueKopecks: 0, revenueStars: payment.amount, starsOrders: 1 });
+});
+
+it('queues digital fulfillment after receipt and refunds a reviewed order without sending an installation video', async () => {
+  const { ctx, orders, send, refund } = setup();
+  const order = await orders.createDigitalOrder(BUYER, { kind: 'stars', username: '@receiver', quantity: 50 }, {
+    appId: 'digital-test', appName: '50 Stars', appIconUrl: '', priceKopecks: 10_000, discountKopecks: 0,
+  }, 'XTR', 10_000);
+  const payment = { userId: BUYER.id, amount: 100, currency: 'XTR', payload: order.paymentOrderId };
+  await orders.receiveStarsPayment(payment, 'charge', false);
+  await expect(ctx.repos.orders.findById(order.id)).resolves.toMatchObject({ status: 'paid', digitalState: 'queued' });
+  await expect(orders.refundStarsOrder(order.id)).resolves.toBe(false);
+  await ctx.repos.orders.update(order.id, { digitalState: 'review' });
+  await expect(orders.refundStarsOrder(order.id)).resolves.toBe(true);
+  await expect(orders.refundStarsOrder(order.id)).resolves.toBe(true);
+  expect(refund).toHaveBeenCalledExactlyOnceWith(BUYER.id, 'charge');
+  expect(send).not.toHaveBeenCalled();
+  await expect(ctx.repos.orders.findById(order.id)).resolves.toMatchObject({ status: 'refunded' });
 });

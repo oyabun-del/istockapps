@@ -44,11 +44,11 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
  * Older orders may carry CARD or CRYPTO, so they stay even though only SBP is accepted now.
  * PROMO: the order was covered in full by a free promo code; no invoice was opened.
  */
-export const PAYMENT_METHODS = ['SBP', 'CARD', 'CRYPTO', 'PROMO'] as const;
+export const PAYMENT_METHODS = ['SBP', 'CARD', 'CRYPTO', 'PROMO', 'XTR'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 /** Methods the shop takes new payments by, in the order the cart shows them. */
-export const ACTIVE_PAYMENT_METHODS = ['SBP', 'CARD'] as const satisfies readonly PaymentMethod[];
+export const ACTIVE_PAYMENT_METHODS = ['SBP', 'CARD', 'XTR'] as const satisfies readonly PaymentMethod[];
 export type ActivePaymentMethod = (typeof ACTIVE_PAYMENT_METHODS)[number];
 
 /** CisPay refuses card payments below 50 ₽. */
@@ -56,6 +56,7 @@ export const CARD_MIN_KOPECKS = 5000;
 
 export interface PaymentMethodDto {
   method: ActivePaymentMethod;
+  kopecksPerStar?: number;
 }
 
 /**
@@ -121,6 +122,7 @@ export interface AppDto {
 export type DigitalPurchaseInput =
   | { kind: 'card'; categoryId: string; cardId: string }
   | { kind: 'topup'; steamLogin: string; amount: string }
+  | { kind: 'stars'; username: string; quantity: number }
   | { kind: 'gift'; appId: number; subId: number; region: string; inviteUrl: string };
 export type DigitalProductKind = DigitalPurchaseInput['kind'];
 
@@ -158,6 +160,7 @@ export interface OrderItemDto {
 
 export interface OrderDto {
   id: number;
+  amountStars?: number;
   digital?: { kind: DigitalPurchaseInput['kind']; needsReview: boolean };
   status: OrderStatus;
   /** At least one app, in the order the buyer added them. */

@@ -26,6 +26,7 @@ export class DigitalShop {
     private readonly rubPerDollar: number,
     private readonly markupBps: number,
     readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
+    private readonly rateForStars?: FazerCards['starsRate'],
   ) {}
 
   categories() {
@@ -76,6 +77,17 @@ export class DigitalShop {
         name = `Пополнение Steam · ${purchase.amount} ₽`;
         const cost = new Prisma.Decimal(purchase.amount).div(await this.api.rubRate());
         priceKopecks = this.retailPrice(cost);
+        break;
+      }
+      case 'stars': {
+        if (!this.rateForStars) throw this.unavailable();
+        const terms = await this.rateForStars();
+        if (purchase.quantity < terms.min_amount || purchase.quantity > terms.max_amount) {
+          throw new AppError('VALIDATION_ERROR', `Допустимое количество Stars — от ${terms.min_amount} до ${terms.max_amount}.`);
+        }
+        name = `Telegram Stars · ${purchase.quantity} ⭐`;
+        priceKopecks = this.retailPrice(new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity));
+        if (!this.sellable(priceKopecks)) throw this.unavailable();
         break;
       }
     }

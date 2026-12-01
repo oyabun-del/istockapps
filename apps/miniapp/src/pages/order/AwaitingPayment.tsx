@@ -11,7 +11,7 @@ import { formatCountdown } from '../../lib/format';
 import { REVEAL } from '../../lib/motion';
 import { PAYMENT_METHOD_META, PAYMENT_PROCESSORS } from '../../lib/order-status';
 import { ORDER_POLL_MS, queryKeys } from '../../lib/queries';
-import { hapticImpact, hapticNotify, openExternalLink } from '../../lib/telegram';
+import { hapticImpact, hapticNotify, openPaymentLink } from '../../lib/telegram';
 
 /** Under two minutes the timer turns red: the buyer should finish now or start over. */
 const URGENT_SECONDS = 120;
@@ -141,7 +141,7 @@ export function AwaitingPayment({ order, isRefreshing, onRefresh }: Props) {
       </section>
 
       {order.paymentUrl && (
-        <Button size="lg" isFullWidth icon={method.icon} onClick={() => openExternalLink(order.paymentUrl as string)}>
+        <Button size="lg" isFullWidth icon={method.icon} onClick={() => openPaymentLink(order.paymentUrl as string, order.paymentMethod, onRefresh)}>
           {method.payLabel}
         </Button>
       )}

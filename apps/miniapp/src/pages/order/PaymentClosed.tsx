@@ -119,7 +119,7 @@ export function PaymentClosed({ order, status }: Props) {
               <span className="text-success">−{formatRub(order.discountKopecks)}</span>
             </DetailRow>
           )}
-          <DetailRow label="Итого">{formatRub(order.amountKopecks)}</DetailRow>
+          <DetailRow label="Итого">{order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}</DetailRow>
           <DetailRow label="Статус">
             <Badge label={meta.label} tone={copy.severity === 'error' ? 'danger' : 'neutral'} icon={meta.icon} />
           </DetailRow>

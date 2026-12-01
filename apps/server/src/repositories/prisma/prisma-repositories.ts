@@ -58,6 +58,7 @@ function toOrder(row: OrderRow): Order {
     subtotalKopecks: row.subtotalKopecks,
     discountKopecks: row.discountKopecks,
     amountKopecks: row.amountKopecks,
+    amountStars: row.amountStars ?? undefined,
     // Values are written only through the typed domain layer.
     paymentMethod: row.paymentMethod as PaymentMethod,
     status: row.status as OrderStatus,
@@ -146,6 +147,16 @@ function countPromoApps(db: Prisma.TransactionClient, promoCodeId: number, holdS
 
 class PrismaOrderRepository implements OrderRepository {
   constructor(private readonly db: PrismaClient) {}
+
+  async reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean> {
+    const result = await this.db.order.updateMany({
+      where: { id, status: 'awaiting_payment', paymentMethod: 'XTR', OR: [
+        { starsCheckoutId: null }, { starsCheckoutId: checkoutId },
+      ] },
+      data: { starsCheckoutId: checkoutId },
+    });
+    return result.count === 1;
+  }
 
   async create(order: NewOrder): Promise<Order> {
     return toOrder(await this.db.order.create(orderCreateArgs(order)));

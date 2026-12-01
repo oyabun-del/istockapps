@@ -6,6 +6,7 @@ export function toOrderDto(order: Order): OrderDto {
   const isAwaitingPayment = order.status === 'awaiting_payment';
   return {
     id: order.id,
+    ...(order.amountStars !== undefined && { amountStars: order.amountStars }),
     ...(order.digitalRequest && { digital: {
       kind: order.digitalRequest.kind, needsReview: order.digitalState === 'review',
     } }),

@@ -1,38 +1,65 @@
-import { CARD_MIN_KOPECKS, formatRub, type ActivePaymentMethod, type DigitalCheckoutInput, type DigitalPurchaseInput } from '@istock/shared';
+import { CARD_MIN_KOPECKS, formatRub, LEGAL_PATHS, type ActivePaymentMethod, type DigitalCheckoutInput, type DigitalPurchaseInput } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Page } from '../../components/layout/Page';
 import { Button } from '../../components/ui/Button';
 import { ErrorState } from '../../components/ui/StateViews';
 import { api, errorMessage } from '../../lib/api';
 import { queryKeys } from '../../lib/queries';
 
-const MODES = { card: 'Подарочные карты', topup: 'Пополнение Steam', gift: 'Игры Steam' } as const;
-type Mode = keyof typeof MODES;
+const CARD_SECTIONS = [
+  { prefix: 'playstation_', label: 'PlayStation' },
+  { prefix: 'roblox_', label: 'Roblox' },
+  { prefix: 'pubg_', label: 'PUBG' },
+  { prefix: 'app_store_', label: 'App Store & iTunes' },
+];
+type Mode = DigitalPurchaseInput['kind'];
+const STEAM_MODES = { topup: 'Пополнение Steam', gift: 'Игры Steam' } as const;
+type SteamMode = keyof typeof STEAM_MODES;
 const FIELD = 'w-full rounded-lg border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-on-surface';
 const LABEL = 'flex flex-col gap-1 text-label-lg';
 
 export function DigitalPage() {
-  const [selected, setMode] = useState<Mode>('card');
+  const [selected, setSection] = useState('');
+  const [steamMode, setSteamMode] = useState<SteamMode>('topup');
   const catalog = useQuery({ queryKey: ['digital-catalog'], queryFn: api.digitalCatalog, staleTime: 60_000 });
   const kinds = catalog.data?.kinds ?? [];
-  const mode = kinds.includes(selected) ? selected : kinds[0];
+  const steam = (Object.keys(STEAM_MODES) as SteamMode[]).filter((kind) => kinds.includes(kind));
+  const currentSteam = steam.includes(steamMode) ? steamMode : steam[0];
+  const sections: { id: string; label: string; mode: Mode; categories: { id: string; name: string }[] }[] = [];
+  if (currentSteam) sections.push({ id: 'steam', label: 'Steam', mode: currentSteam, categories: [] });
+  if (kinds.includes('card')) {
+    for (const section of CARD_SECTIONS) {
+      const categories = catalog.data?.categories.filter(({ id }) => id.startsWith(section.prefix)) ?? [];
+      if (categories.length) sections.push({ id: section.prefix, label: section.label, mode: 'card', categories });
+    }
+  }
+  if (kinds.includes('stars')) sections.push({ id: 'stars', label: 'Telegram Stars', mode: 'stars', categories: [] });
+  const current = sections.find(({ id }) => id === selected) ?? sections[0];
 
   return (
     <Page subtitle="Цифровые товары" hasBackButton>
       <h1 className="mb-space-lg text-headline-md">Цифровые товары</h1>
       {catalog.isPending && <p>Загружаем каталог…</p>}
       {catalog.isError && <ErrorState message={errorMessage(catalog.error)} onRetry={() => void catalog.refetch()} />}
-      {catalog.data && (catalog.data.enabled && mode ? (
+      {catalog.data && (catalog.data.enabled && current ? (
         <>
           <nav aria-label="Виды товаров" className="mb-space-lg flex flex-wrap gap-2">
-            {kinds.map((value) => (
-              <Button key={value} variant={mode === value ? 'primary' : 'secondary'} aria-pressed={mode === value}
-                onClick={() => setMode(value)}>{MODES[value]}</Button>
+            {sections.map(({ id, label }) => (
+              <Button key={id} variant={current.id === id ? 'primary' : 'secondary'} aria-pressed={current.id === id}
+                onClick={() => setSection(id)}>{label}</Button>
             ))}
           </nav>
-          <DigitalForm key={mode} mode={mode} categories={catalog.data.categories} />
+          {current.id === 'steam' && (
+            <nav aria-label="Услуги Steam" className="mb-space-md flex flex-wrap gap-2">
+              {steam.map((kind) => (
+                <Button key={kind} variant={kind === currentSteam ? 'primary' : 'secondary'} aria-pressed={kind === currentSteam}
+                  onClick={() => setSteamMode(kind)}>{STEAM_MODES[kind]}</Button>
+              ))}
+            </nav>
+          )}
+          <DigitalForm key={`${current.id}:${current.mode}`} mode={current.mode} categories={current.categories} />
         </>
       ) : <p>Цифровые товары сейчас недоступны.</p>)}
     </Page>
@@ -50,7 +77,10 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
   const [subId, setSubId] = useState(0);
   const [region, setRegion] = useState('');
   const [inviteUrl, setInviteUrl] = useState('');
+  const [username, setUsername] = useState('');
+  const [quantity, setQuantity] = useState('');
   const [method, setMethod] = useState<ActivePaymentMethod | ''>('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const cards = useQuery({
     queryKey: ['digital-cards', category], queryFn: () => api.digitalCards(category), enabled: mode === 'card' && !!category,
@@ -66,7 +96,10 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
     ? (cards.data?.some(({ id }) => id === cardId) ? { kind: 'card', categoryId: category, cardId } : null)
     : mode === 'topup'
       ? (steamLogin.trim() && rubles ? { kind: 'topup', steamLogin: steamLogin.trim(), amount: rubles } : null)
-      : (chosenEdition?.regions.some((offer) => offer.region === region) && inviteUrl.trim()
+      : mode === 'stars'
+        ? (username.trim() && /^\d+$/.test(quantity) && Number(quantity) > 0
+          ? { kind: 'stars', username: username.trim(), quantity: Number(quantity) } : null)
+        : (chosenEdition?.regions.some((offer) => offer.region === region) && inviteUrl.trim()
         ? { kind: 'gift', appId, subId, region, inviteUrl: inviteUrl.trim() } : null);
 
   const quote = useMutation({
@@ -84,6 +117,7 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
   });
   const currentQuote = JSON.stringify(quote.data?.purchase) === JSON.stringify(purchase) ? quote.data : undefined;
   const availableMethods = methods.data?.filter(({ method }) => method !== 'CARD' || (currentQuote?.priceKopecks ?? 0) >= CARD_MIN_KOPECKS);
+  const starRate = availableMethods?.find(({ method }) => method === 'XTR')?.kopecksPerStar;
   const busy = quote.isPending || create.isPending;
   const failedQuery = [cards, games, editions, methods].find((query) => query.isError);
 
@@ -124,6 +158,18 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
             <label className={LABEL}>Сумма зачисления, ₽
               <input className={FIELD} inputMode="decimal" maxLength={8} placeholder="От 100 до 10 000 ₽"
                 value={amount} onChange={(event) => setAmount(event.target.value)} />
+            </label>
+          </>
+        )}
+        {mode === 'stars' && (
+          <>
+            <label className={LABEL}>Получатель в Telegram
+              <input className={FIELD} value={username} placeholder="@username" maxLength={33} autoCapitalize="none"
+                onChange={(event) => setUsername(event.target.value)} />
+            </label>
+            <label className={LABEL}>Количество Stars к зачислению
+              <input className={FIELD} value={quantity} inputMode="numeric" maxLength={6}
+                onChange={(event) => setQuantity(event.target.value)} />
             </label>
           </>
         )}
@@ -170,15 +216,28 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
           <section aria-label="Итого" className="flex flex-col gap-space-sm border-t border-outline-variant pt-space-md">
             <h2 className="text-headline-sm">{currentQuote.name}</h2>
             {mode === 'gift' && <p className="break-all text-body-sm">Получатель — {inviteUrl.trim()}</p>}
-            <p className="text-body-lg">К оплате {formatRub(currentQuote.priceKopecks)}</p>
+            {mode === 'stars' && <p className="text-body-sm">Получатель — {username.trim()}</p>}
+            <p className="text-body-lg">К оплате {starRate
+              ? `${Math.ceil(currentQuote.priceKopecks / starRate)} ⭐`
+              : formatRub(currentQuote.priceKopecks)}</p>
             <label className={LABEL}>Способ оплаты
               <select className={FIELD} value={method} onChange={(event) => setMethod(event.target.value as ActivePaymentMethod | '')}>
                 <option value="">Выберите способ</option>
-                {availableMethods?.map(({ method }) => <option key={method} value={method}>{method === 'SBP' ? 'СБП' : 'Банковская карта'}</option>)}
+                {availableMethods?.map(({ method }) => <option key={method} value={method}>
+                  {method === 'XTR' ? 'Telegram Stars' : method === 'SBP' ? 'СБП' : 'Банковская карта'}
+                </option>)}
               </select>
             </label>
+            {method === 'XTR' && (
+              <label className="flex items-start gap-2 text-body-sm">
+                <input type="checkbox" className="accent-primary" checked={acceptedTerms}
+                  onChange={(event) => setAcceptedTerms(event.target.checked)} />
+                <span>Принимаю <Link className="text-primary underline" to={LEGAL_PATHS.terms}>условия покупки</Link></span>
+              </label>
+            )}
             {create.isError && <p role="alert" className="text-error">{errorMessage(create.error)}</p>}
-            <Button isLoading={create.isPending} disabled={!method || !availableMethods?.some((item) => item.method === method)}
+            <Button isLoading={create.isPending}
+              disabled={!method || !availableMethods?.some((item) => item.method === method) || (method === 'XTR' && !acceptedTerms)}
               onClick={() => {
                 if (method) create.mutate({ purchase: currentQuote.purchase, expectedTotalKopecks: currentQuote.priceKopecks, paymentMethod: method });
               }}>

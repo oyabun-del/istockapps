@@ -26,10 +26,11 @@ export class PrismaStatsRepository implements StatsRepository {
     const within = { gte: range.from ?? undefined, lt: range.to };
     const paid: Prisma.OrderWhereInput = { paidAt: within, status: { in: [...PAID_STATUSES] } };
     // Free orders were never sold: they are counted on their own and kept out of every sales figure.
-    const real: Prisma.OrderWhereInput = { ...paid, isSandbox: false, paymentMethod: { not: FREE_METHOD } };
+    const rubleMethods = { notIn: [FREE_METHOD, 'XTR'] };
+    const real: Prisma.OrderWhereInput = { ...paid, isSandbox: false, paymentMethod: rubleMethods };
     const free: Prisma.OrderWhereInput = { ...paid, paymentMethod: FREE_METHOD };
 
-    const [sales, sandbox, appsSold, buyers, promoOrders, createdOrders, refunds, newUsers, topApps, freeOrders, freeApps] =
+    const [sales, sandbox, appsSold, buyers, promoOrders, createdOrders, refunds, newUsers, topApps, freeOrders, freeApps, stars, starsRefunds] =
       await Promise.all([
       this.db.order.aggregate({
         where: real,
@@ -37,19 +38,19 @@ export class PrismaStatsRepository implements StatsRepository {
         _sum: { amountKopecks: true, discountKopecks: true },
       }),
       this.db.order.aggregate({
-        where: { ...paid, isSandbox: true, paymentMethod: { not: FREE_METHOD } },
+        where: { ...paid, isSandbox: true, paymentMethod: rubleMethods },
         _count: { _all: true },
         _sum: { amountKopecks: true },
       }),
       this.db.orderItem.count({ where: { order: real } }),
       this.countBuyers(range),
       this.db.order.count({ where: { ...real, promoCodeId: { not: null } } }),
-      this.db.order.count({ where: { createdAt: within, paymentMethod: { not: FREE_METHOD } } }),
+      this.db.order.count({ where: { createdAt: within, paymentMethod: rubleMethods } }),
       // A refund is recorded once per order (refunded is final), so orders with that event are the refunds.
       this.db.order.aggregate({
         where: {
           isSandbox: false,
-          paymentMethod: { not: FREE_METHOD },
+          paymentMethod: rubleMethods,
           events: { some: { type: 'refunded', createdAt: within } },
         },
         _count: { _all: true },
@@ -65,10 +66,21 @@ export class PrismaStatsRepository implements StatsRepository {
       }),
       this.db.order.count({ where: free }),
       this.db.orderItem.count({ where: { order: free } }),
+      this.db.order.aggregate({
+        where: { ...paid, isSandbox: false, paymentMethod: 'XTR' },
+        _count: { _all: true }, _sum: { amountStars: true },
+      }),
+      this.db.order.aggregate({
+        where: { isSandbox: false, paymentMethod: 'XTR', events: { some: { type: 'refunded', createdAt: within } } },
+        _sum: { amountStars: true },
+      }),
     ]);
 
     return {
       paidOrders: sales._count._all,
+      starsOrders: stars._count._all,
+      revenueStars: stars._sum.amountStars ?? 0,
+      refundedStars: starsRefunds._sum.amountStars ?? 0,
       appsSold,
       revenueKopecks: sales._sum.amountKopecks ?? 0,
       discountKopecks: sales._sum.discountKopecks ?? 0,
@@ -92,7 +104,7 @@ export class PrismaStatsRepository implements StatsRepository {
       SELECT COUNT(DISTINCT "userId") AS "buyers" FROM "Order"
       WHERE "paidAt" >= ${utcTimestamp(range.from ?? EPOCH)}::timestamp
         AND "paidAt" < ${utcTimestamp(range.to)}::timestamp
-        AND "isSandbox" = false AND "paymentMethod" <> ${FREE_METHOD} AND "status" IN (${Prisma.join([...PAID_STATUSES])})`;
+        AND "isSandbox" = false AND "paymentMethod" NOT IN (${FREE_METHOD}, 'XTR') AND "status" IN (${Prisma.join([...PAID_STATUSES])})`;
     return Number(rows[0]?.buyers ?? 0);
   }
 }

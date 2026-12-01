@@ -67,6 +67,10 @@ export class FazerCards {
         return (await this.request('steam-gifts/order', orderResponse, {
           app_id: purchase.appId, sub_id: purchase.subId, region: purchase.region, invite_url: purchase.inviteUrl,
         }, key)).order;
+      case 'stars':
+        return (await this.request('telegram/stars/buy', orderResponse, {
+          telegram_username: purchase.username, quantity: purchase.quantity,
+        }, key)).order;
     }
   }
 
@@ -107,5 +111,11 @@ export class FazerCards {
 
   async canRefill(steamLogin: string) {
     return (await this.request('steam-topup/check-login', z.object({ can_refill: z.boolean() }), { steamLogin })).can_refill;
+  }
+
+  async starsRate() {
+    return this.request('telegram/stars', z.object({
+      price_per_star: amount, min_amount: z.number().int().positive(), max_amount: z.number().int().positive(),
+    }));
   }
 }

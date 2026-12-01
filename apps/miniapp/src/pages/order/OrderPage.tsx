@@ -30,7 +30,7 @@ function OrderHeader({ order }: { order: OrderDto }) {
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1">
         <span className="tabular text-headline-sm text-on-surface">
-          {isFree ? 'Бесплатно' : formatRub(order.amountKopecks)}
+          {isFree ? 'Бесплатно' : order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}
         </span>
         {isFree && <span className="text-label-sm text-success">по промокоду</span>}
         {!isFree && order.discountKopecks > 0 && (

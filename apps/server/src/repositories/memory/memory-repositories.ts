@@ -83,6 +83,17 @@ const UNIQUE_ORDER_FIELDS = ['paymentOrderId', 'paymentId', 'deliveryRef'] as co
 
 export class MemoryOrderRepository implements OrderRepository {
   private readonly orders = new Map<number, Order>();
+  private readonly starsCheckouts = new Map<number, string>();
+
+  async reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean> {
+    const current = this.orders.get(id);
+    const reserved = this.starsCheckouts.get(id);
+    if (current?.status !== 'awaiting_payment' || current.paymentMethod !== 'XTR' || (reserved && reserved !== checkoutId)) {
+      return false;
+    }
+    this.starsCheckouts.set(id, checkoutId);
+    return true;
+  }
   private nextId = 1;
 
   constructor(private readonly now: Now) {}

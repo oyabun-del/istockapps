@@ -55,6 +55,7 @@ WORKDIR /app
 # Files stay owned by root: the app only reads them.
 COPY --from=prod-deps /app ./
 COPY --from=build /app/apps/server/dist apps/server/dist
+COPY apps/server/assets apps/server/assets
 COPY --from=build /app/apps/miniapp/dist apps/miniapp/dist
 WORKDIR /app/apps/server
 USER node

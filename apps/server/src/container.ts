@@ -1,5 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { PrismaClient } from '@prisma/client';
+import { GrammyError } from 'grammy';
 import type { TelegramAdapters } from './bot/bot.js';
 import { channelUrl, deliveryLimitsOf, installiosPriceOf, sellerOf, supportUrl, type Env } from './config/env.js';
 import type { AppDeps } from './http/app.js';
@@ -95,6 +96,7 @@ interface Payments {
 
 /** SBP through Platega; cards through CisPay when its keys are set (env allows them with Platega only). */
 function createPayments(env: Env, logger: Logger): Payments {
+  if (env.PAYMENT_PROVIDER === 'stars') return { payments: new PaymentRouter([], logger), webhooks: [] };
   if (env.PAYMENT_PROVIDER === 'platega' && env.PLATEGA_MERCHANT_ID && env.PLATEGA_SECRET) {
     const routes: PaymentRoute[] = [
       {
@@ -126,16 +128,21 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   const repos = createPrismaRepositories(db);
   const { catalog, delivery, installiosCatalog, partnerAdmin } = createSupply(env, logger);
   const { payments, webhooks, mockPayments } = createPayments(env, logger);
+  const telegramApi = telegram.api;
+  const starsRate = env.TELEGRAM_STARS_KOPECKS_PER_STAR;
+  const starsEnabled = Boolean(telegramApi && starsRate);
 
   const notifications = new NotificationService({
     sender: telegram.sender,
     adminIds: env.ADMIN_IDS,
     webAppUrl: env.WEBAPP_URL,
     logger,
+    instruction: telegram.instruction,
   });
   const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
   const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
-    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, env.FAZERCARDS_MARKUP_BPS, env.FAZERCARDS_PRODUCTS)
+    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, env.FAZERCARDS_MARKUP_BPS,
+      env.FAZERCARDS_PRODUCTS.filter((kind) => kind !== 'stars' || starsEnabled), () => fazer.starsRate())
     : undefined;
   const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
     logger.warn({ orderId: id }, 'FazerCards order requires manual review');
@@ -153,7 +160,7 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     logger,
   });
   // Fake payments must not hand out real Install-IOS apps to anyone without a promo code.
-  const isPaymentFake = env.PAYMENT_PROVIDER === 'mock' && env.DELIVERY_PROVIDER === 'installios';
+  const isPaymentFake = !starsEnabled && env.PAYMENT_PROVIDER === 'mock' && env.DELIVERY_PROVIDER === 'installios';
   const checkout = new CheckoutGate({ repos, isOpenModeAllowed: !isPaymentFake });
   const orders = new OrderService({
     repos,
@@ -167,6 +174,20 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
       env.BOT_USERNAME ? `https://t.me/${env.BOT_USERNAME}?start=${order.id}` : `${env.WEBAPP_URL}#/orders/${order.id}`,
     // Mock payments are all test ones: with the mock provider chosen, they are the only payments there are.
     acceptSandboxPayments: env.PAYMENT_PROVIDER === 'mock',
+    stars: telegramApi && starsRate ? {
+      kopecksPerStar: starsRate,
+      createInvoice: (order) => telegramApi.createInvoiceLink(
+        'Заказ iStockApps', order.items.map((item) => item.appName).join(', ').slice(0, 255),
+        order.paymentOrderId, '', 'XTR', [{ label: 'Заказ', amount: order.amountStars! }],
+      ),
+      refund: async (userId, chargeId) => {
+        try {
+          await telegramApi.refundStarPayment(userId, chargeId);
+        } catch (error) {
+          if (!(error instanceof GrammyError && error.description.includes('CHARGE_ALREADY_REFUNDED'))) throw error;
+        }
+      },
+    } : undefined,
   });
 
   const appDeps: AppDeps = {
@@ -191,7 +212,10 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
         return order.id === ref && order.status === 'completed' ? redemptionCodes(order) : [];
       },
     } : undefined,
-    delivery: new DeliveryService({ repos, delivery, notifications, logger, expectedLimits: deliveryLimitsOf(env) }),
+    delivery: new DeliveryService({
+      repos, delivery, notifications, logger, expectedLimits: deliveryLimitsOf(env),
+      allowSandboxStarsDelivery: env.DELIVERY_PROVIDER === 'mock',
+    }),
     subscription,
     miniappDir: env.SERVE_MINIAPP ? MINIAPP_DIST : null,
   };

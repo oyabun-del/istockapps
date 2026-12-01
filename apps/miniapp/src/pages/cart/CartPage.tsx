@@ -24,7 +24,7 @@ import { ApiError, api, errorMessage } from '../../lib/api';
 import { cartStore } from '../../lib/cart';
 import { PAYMENT_PROCESSORS } from '../../lib/order-status';
 import { queryKeys, useMe } from '../../lib/queries';
-import { hapticNotify, openExternalLink } from '../../lib/telegram';
+import { hapticNotify, openPaymentLink } from '../../lib/telegram';
 import { CartItemRow } from './CartItemRow';
 import { DiscountProgress } from './DiscountProgress';
 import { PromoCodeField } from './PromoCodeField';
@@ -50,7 +50,7 @@ function SummaryRow({ label, children }: { label: string; children: ReactNode })
   );
 }
 
-function CartSummary({ pricing, isFree }: { pricing: CartPricing; isFree: boolean }) {
+function CartSummary({ pricing, isFree, starsTotal }: { pricing: CartPricing; isFree: boolean; starsTotal?: number }) {
   return (
     <dl aria-label="Итог" className="flex flex-col gap-2 rounded-xl bg-surface-container p-4">
       {(pricing.discountKopecks > 0 || isFree) && (
@@ -69,7 +69,7 @@ function CartSummary({ pricing, isFree }: { pricing: CartPricing; isFree: boolea
       <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-white/5 pt-3">
         <dt className="text-label-lg text-on-surface">Итого</dt>
         <dd className="tabular text-headline-md font-semibold text-on-surface">
-          {isFree ? 'Бесплатно' : formatRub(pricing.totalKopecks)}
+          {isFree ? 'Бесплатно' : starsTotal === undefined ? formatRub(pricing.totalKopecks) : `${starsTotal} ⭐`}
         </dd>
       </div>
     </dl>
@@ -186,7 +186,7 @@ function useCheckout() {
       cartStore.clear();
       void queryClient.invalidateQueries({ queryKey: queryKeys.orders });
       queryClient.setQueryData(queryKeys.order(order.id), order);
-      if (order.paymentUrl) openExternalLink(order.paymentUrl);
+      if (order.paymentUrl) openPaymentLink(order.paymentUrl, order.paymentMethod);
       navigate(`/orders/${order.id}`, { replace: true });
     },
     onError: (error) => {
@@ -226,6 +226,8 @@ export function CartPage() {
   const payable = pricing ? available.filter((method) => methodBlocker(method, pricing.totalKopecks) === null) : [];
   // The buyer's choice while it can pay this cart, otherwise the first method that can.
   const paymentMethod = chosenMethod && payable.includes(chosenMethod) ? chosenMethod : (payable[0] ?? null);
+  const starsRate = methods.data?.find(({ method }) => method === 'XTR')?.kopecksPerStar;
+  const starsTotal = paymentMethod === 'XTR' && starsRate && pricing ? Math.ceil(pricing.totalKopecks / starsRate) : undefined;
   const isEmpty = cart.ids.length === 0;
   // Unknown mode (request failed): let the buyer try, the server has the final word.
   const paymentsMode = rules.data?.paymentsMode ?? 'open';
@@ -305,7 +307,7 @@ export function CartPage() {
           </ul>
 
           <DiscountProgress itemCount={pricing.itemCount} />
-          <CartSummary pricing={pricing} isFree={isFree} />
+          <CartSummary pricing={pricing} isFree={isFree} starsTotal={starsTotal} />
           {isOverLimit && <OrderLimitNotice />}
 
           {paymentsMode === 'closed' && <PaymentsClosedNotice />}
@@ -344,7 +346,7 @@ export function CartPage() {
               isLoading={checkout.isPending}
               onClick={pay}
             >
-              {isFree ? actionLabel : `${actionLabel} ${formatRub(pricing.totalKopecks)}`}
+              {isFree ? actionLabel : `${actionLabel} ${starsTotal === undefined ? formatRub(pricing.totalKopecks) : `${starsTotal} ⭐`}`}
             </Button>
             {isPromoDraftPending && (
               <p role="status" className="mt-2.5 text-balance text-center text-body-sm text-warning">

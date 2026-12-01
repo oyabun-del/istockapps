@@ -29,6 +29,7 @@ export interface NotificationServiceDeps {
   adminIds: readonly number[];
   webAppUrl: string;
   logger: Logger;
+  instruction?: { send(chatId: number): Promise<void> };
 }
 
 export class NotificationService {
@@ -52,7 +53,7 @@ export class NotificationService {
 
   async orderRefunded(order: Order): Promise<void> {
     await this.notifyAdmins(
-      `↩️ <b>Возврат</b>\nЗаказ <b>#${order.id}</b>: ${escapeHtml(describeApps(order))}, ${formatRub(order.amountKopecks)}`,
+      `↩️ <b>Возврат</b>\nЗаказ <b>#${order.id}</b>: ${escapeHtml(describeApps(order))}, ${order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}`,
     );
   }
 
@@ -87,6 +88,11 @@ export class NotificationService {
     } catch (error: unknown) {
       // The buyer may have blocked the bot; the order page still works.
       this.deps.logger.warn({ orderId: order.id, err: getErrorMessage(error) }, 'Failed to notify buyer');
+    }
+    if (!order.digitalRequest) {
+      await this.deps.instruction?.send(order.userId).catch(() => {
+        this.deps.logger.warn({ orderId: order.id }, 'Failed to send installation video');
+      });
     }
   }
 

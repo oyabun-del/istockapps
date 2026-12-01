@@ -75,3 +75,16 @@ it('quotes an edition only for a region returned by the supplier and shows its r
   expect(await screen.findByText('Получатель — https://s.team/p/a/b')).toBeInTheDocument();
   expect(quote).toHaveBeenCalledWith({ kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' });
 });
+
+it('shows delivered Stars separately from the native invoice amount', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'XTR', kopecksPerStar: 100 }]);
+  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 50 ⭐', priceKopecks: 9901 });
+  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
+  await userEvent.type(await screen.findByLabelText('Получатель в Telegram'), '@receiver');
+  await userEvent.type(screen.getByLabelText('Количество Stars к зачислению'), '50');
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(await screen.findByText('Telegram Stars · 50 ⭐')).toBeInTheDocument();
+  expect(screen.getByText('К оплате 100 ⭐')).toBeInTheDocument();
+  expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@receiver', quantity: 50 });
+});

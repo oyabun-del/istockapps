@@ -131,7 +131,9 @@ const envSchema = z
 
     DATABASE_URL: z.string().min(1),
 
-    PAYMENT_PROVIDER: z.enum(['platega', 'mock']),
+    PAYMENT_PROVIDER: z.enum(['platega', 'mock', 'stars']),
+    TELEGRAM_STARS_KOPECKS_PER_STAR: z.coerce.number().int().min(1).max(10_000).optional(),
+    TELEGRAM_STARS_SANDBOX: z.enum(['true', 'false']).default('false').transform((value) => value === 'true'),
     PLATEGA_MERCHANT_ID: z.uuid().optional(),
     /** API key; server-to-server only, never sent to the Mini App. */
     PLATEGA_SECRET: z.string().trim().min(1).optional(),
@@ -160,7 +162,7 @@ const envSchema = z
     FAZERCARDS_MARKUP_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
     FAZERCARDS_PRODUCTS: z.string().default('card')
       .transform((value) => [...new Set(value.split(',').map((kind) => kind.trim()))])
-      .pipe(z.array(z.enum(['card', 'topup', 'gift'])).min(1)),
+      .pipe(z.array(z.enum(['card', 'topup', 'gift', 'stars'])).min(1)),
     /** Price of every Install-IOS app in rubles, unless INSTALLIOS_PRICES overrides it. */
     INSTALLIOS_DEFAULT_PRICE_RUB: rublesSchema.optional(),
     /** Per-app prices in rubles: {"app_…": 299}. */
@@ -211,6 +213,9 @@ const envSchema = z
         message: 'PLATEGA_MERCHANT_ID and PLATEGA_SECRET are required when PAYMENT_PROVIDER=platega',
       });
     }
+    if (env.PAYMENT_PROVIDER === 'stars' && !env.TELEGRAM_STARS_KOPECKS_PER_STAR) {
+      ctx.addIssue({ code: 'custom', path: ['TELEGRAM_STARS_KOPECKS_PER_STAR'], message: 'Set the Stars retail rate to enable checkout' });
+    }
     if (Boolean(env.CISPAY_SHOP_ID) !== Boolean(env.CISPAY_API_KEY)) {
       ctx.addIssue({
         code: 'custom',
@@ -239,7 +244,7 @@ const envSchema = z
         }
       }
     }
-    if (env.DEV_USER_ID !== undefined && (env.NODE_ENV === 'production' || env.PAYMENT_PROVIDER === 'platega')) {
+    if (env.DEV_USER_ID !== undefined && (env.NODE_ENV === 'production' || env.PAYMENT_PROVIDER !== 'mock')) {
       ctx.addIssue({
         code: 'custom',
         path: ['DEV_USER_ID'],

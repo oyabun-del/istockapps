@@ -28,6 +28,7 @@ import { FreeOrderCheckout } from './free-order.js';
 import type { NotificationService } from './notification-service.js';
 import { findBuyer, getOwnedOrder } from './order-access.js';
 import { recordOrderEvent } from './order-events.js';
+import { matchesStarsCheckout, starsForKopecks, type StarsCheckout, type StarsGateway } from './stars-payment.js';
 
 /** Fallback polling of the payment provider when the webhook is late. */
 export const PAYMENT_SYNC_INTERVAL_MS = 15_000;
@@ -64,6 +65,7 @@ export interface OrderServiceDeps {
   returnUrl: (order: Order) => string;
   /** Test payments unlock delivery only when this is true (only with the mock provider). */
   acceptSandboxPayments: boolean;
+  stars?: StarsGateway;
   now?: () => Date;
 }
 
@@ -122,9 +124,10 @@ export class OrderService {
 
   /** Methods the shop offers (SBP, card) that their provider has enabled right now, in the shop's order. */
   async listPaymentMethods(): Promise<ActivePaymentMethod[]> {
+    if (this.deps.stars) return ['XTR'];
     try {
       const methods = await this.deps.payments.listMethods();
-      return ACTIVE_PAYMENT_METHODS.filter((method) => methods.includes(method));
+      return ACTIVE_PAYMENT_METHODS.filter((method) => method !== 'XTR' && methods.includes(method));
     } catch (error: unknown) {
       this.deps.logger.error({ err: getErrorMessage(error) }, 'Failed to load payment methods');
       throw new AppError('PAYMENT_PROVIDER_ERROR', 'Платёжный сервис временно недоступен', { cause: error });
@@ -178,7 +181,7 @@ export class OrderService {
         : null;
       if (reusable) return reusable;
 
-      const order = await this.insertOrder(buildNewOrder(user, apps, pricing, input.paymentMethod), promo);
+      const order = await this.insertOrder(this.withStars(buildNewOrder(user, apps, pricing, input.paymentMethod)), promo);
       await repos.orderEvents.add(order.id, 'created', {
         method: input.paymentMethod,
         apps: order.items.length,
@@ -213,12 +216,12 @@ export class OrderService {
         const reusable = await this.reusablePendingOrder(pending, method, total);
         if (reusable) return reusable;
       }
-      const order = await repos.orders.create({
+      const order = await repos.orders.create(this.withStars({
         paymentOrderId: randomUUID(), userId: user.id, items: [item],
         digitalRequest: purchase, digitalState: 'queued',
         subtotalKopecks: total, amountKopecks: total, discountKopecks: 0,
         paymentMethod: method, status: 'awaiting_payment',
-      });
+      }));
       await this.recordEvent(order.id, 'created', { method, digitalKind: purchase.kind });
       return this.openPayment(order, user);
     });
@@ -239,6 +242,9 @@ export class OrderService {
   private async openPayment(order: Order, user: User): Promise<Order> {
     const { repos } = this.deps;
     try {
+      if (order.paymentMethod === 'XTR' && this.deps.stars) {
+        return await repos.orders.update(order.id, { paymentUrl: await this.deps.stars.createInvoice(order) });
+      }
       const returnUrl = this.deps.returnUrl(order);
       const payment = await this.deps.payments.createPayment({
         orderId: order.paymentOrderId,
@@ -283,6 +289,7 @@ export class OrderService {
     totalKopecks: number,
   ): Promise<Order | null> {
     if (!pending || pending.paymentMethod !== method || pending.amountKopecks !== totalKopecks) return null;
+    if (method === 'XTR') return pending.amountStars === this.withStars(pending).amountStars ? pending : null;
     try {
       const synced = await this.syncPayment(pending);
       return synced.status === 'awaiting_payment' ? synced : null;
@@ -313,6 +320,10 @@ export class OrderService {
   /** Returns the order; for unpaid orders also polls the provider in case the webhook was missed. */
   async getOrder(userId: number, orderId: number): Promise<Order> {
     const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    if (order.paymentMethod === 'XTR' && order.status === 'awaiting_payment' && this.starsInvoiceExpired(order)) {
+      return await this.deps.repos.orders.transition(order.id, ['awaiting_payment'], { status: 'expired' })
+        ?? await getOwnedOrder(this.deps.repos.orders, userId, orderId);
+    }
     if (!this.shouldSyncPayment(order)) return order;
 
     try {
@@ -351,6 +362,7 @@ export class OrderService {
       this.deps.logger.warn({ paymentOrderId }, 'Webhook for unknown order ignored');
       return;
     }
+    if (order.paymentMethod === 'XTR') return;
     if (sourceMethods && !sourceMethods.includes(order.paymentMethod)) {
       this.deps.logger.warn({ orderId: order.id, method: order.paymentMethod }, 'Webhook from another provider ignored');
       return;
@@ -399,6 +411,7 @@ export class OrderService {
   }
 
   private shouldSyncPayment(order: Order): boolean {
+    if (order.paymentMethod === 'XTR') return false;
     if (!order.paymentId || !PAYABLE_STATUSES.includes(order.status)) return false;
     const nowMs = this.now().getTime();
     // A closed invoice is polled only while the provider may still accept a payment for it.
@@ -464,10 +477,7 @@ export class OrderService {
         });
         if (!paid) return; // already processed
         // The transition is committed and a retry would skip it, so nothing below may throw.
-        await this.recordEvent(order.id, 'paid', { sandbox: update.isSandbox });
-        const buyer = await findBuyer(this.deps.repos.users, this.deps.logger, paid.userId);
-        await notifications.purchaseCompleted(paid, buyer, update.isSandbox);
-        await notifications.notifyBuyerPaid(paid);
+        await this.notifyPaid(paid);
         return;
       }
       case 'FAILED':
@@ -495,6 +505,76 @@ export class OrderService {
         return;
       }
     }
+  }
+
+  get starsRate(): number | undefined {
+    return this.deps.stars?.kopecksPerStar;
+  }
+
+  private withStars<T extends NewOrder>(order: T): T {
+    return order.paymentMethod === 'XTR' && this.starsRate
+      ? { ...order, amountStars: starsForKopecks(order.amountKopecks, this.starsRate) }
+      : order;
+  }
+
+  private starsInvoiceExpired(order: Order): boolean {
+    return this.now().getTime() >= order.createdAt.getTime() + invoiceTtlMs('XTR');
+  }
+
+  async approveStarsCheckout(payment: StarsCheckout, checkoutId: string): Promise<boolean> {
+    const orders = this.deps.repos.orders;
+    const order = await orders.findByPaymentOrderId(payment.payload);
+    return Boolean(this.deps.stars && order?.status === 'awaiting_payment' && !this.starsInvoiceExpired(order)
+      && matchesStarsCheckout(order, payment) && await orders.reserveStarsCheckout(order.id, checkoutId));
+  }
+
+  async receiveStarsPayment(payment: StarsCheckout, chargeId: string, sandbox: boolean): Promise<void> {
+    const orders = this.deps.repos.orders;
+    const order = await orders.findByPaymentOrderId(payment.payload);
+    if (!order || !matchesStarsCheckout(order, payment) || !chargeId) {
+      this.deps.logger.error({ orderId: order?.id }, 'Unmatched Telegram Stars payment');
+      return;
+    }
+    if (order.paymentId === chargeId) return;
+    const paid = await orders.transition(order.id, allowedSourcesFor('paid'), {
+      status: 'paid', paidAt: this.now(), paymentId: chargeId, isSandbox: sandbox,
+    });
+    if (paid) await this.notifyPaid(paid);
+    else {
+      const current = await orders.findById(order.id);
+      if (current?.paymentId !== chargeId) this.deps.logger.error({ orderId: order.id }, 'Additional Stars charge requires review');
+    }
+  }
+
+  async refundStarsOrder(id: number): Promise<boolean> {
+    const order = await this.deps.repos.orders.findById(id);
+    if (!order || order.paymentMethod !== 'XTR' || !order.paymentId || !this.deps.stars) return false;
+    if (order.status === 'refunded') return true;
+    // A provider purchase with an unknown result must be reconciled before returning the payment.
+    if (order.status !== 'paid' || order.digitalState !== 'review') return false;
+    await this.deps.stars.refund(order.userId, order.paymentId);
+    await this.recordStarsRefund(order);
+    return true;
+  }
+
+  async receiveStarsRefund(payment: StarsCheckout, chargeId: string): Promise<void> {
+    const order = await this.deps.repos.orders.findByPaymentOrderId(payment.payload);
+    if (order?.paymentId === chargeId && matchesStarsCheckout(order, payment)) await this.recordStarsRefund(order);
+  }
+
+  private async recordStarsRefund(order: Order): Promise<void> {
+    const refunded = await this.deps.repos.orders.transition(order.id, allowedSourcesFor('refunded'), { status: 'refunded' });
+    if (!refunded) return;
+    await this.recordEvent(order.id, 'refunded');
+    await this.deps.notifications.orderRefunded(refunded);
+  }
+
+  private async notifyPaid(order: Order): Promise<void> {
+    const { repos, logger, notifications } = this.deps;
+    await this.recordEvent(order.id, 'paid', { sandbox: order.isSandbox });
+    const buyer = await findBuyer(repos.users, logger, order.userId);
+    await notifications.purchaseCompleted(order, buyer, order.isSandbox);
+    await notifications.notifyBuyerPaid(order);
   }
 
   /**

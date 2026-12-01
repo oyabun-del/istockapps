@@ -28,6 +28,7 @@ export interface OrderRepository {
   create(order: NewOrder): Promise<Order>;
   findById(id: number): Promise<Order | null>;
   findByPaymentOrderId(paymentOrderId: string): Promise<Order | null>;
+  reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean>;
   /** Newest unpaid order with a payment link for exactly this set of apps (order of ids does not matter). */
   findPendingForApps(userId: number, appIds: readonly string[], createdAfter: Date): Promise<Order | null>;
   listByUser(userId: number, limit: number): Promise<Order[]>;

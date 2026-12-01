@@ -1,4 +1,4 @@
-import type { Bot, Context } from 'grammy';
+import { Bot, type Context } from 'grammy';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppError } from '../lib/app-error.js';
 import { silentLogger } from '../lib/logger.js';
@@ -11,6 +11,7 @@ import {
   handleAdminCommand,
   handleCheckSubscription,
   handleStart,
+  registerBotHandlers,
   type BotDeps,
 } from './bot.js';
 
@@ -47,6 +48,24 @@ function fakeContext(match: string | RegExpMatchArray = '') {
 function keyboardJson(call: unknown[] | undefined): string {
   return JSON.stringify((call?.[1] as { reply_markup?: unknown } | undefined)?.reply_markup ?? null);
 }
+
+it('sends the video on /instruction in a private chat without requiring a purchase', async () => {
+  const send = vi.fn().mockResolvedValue(undefined);
+  const bot = new Bot('test-token', { botInfo: {
+    id: 1, first_name: 'Shop', username: 'test_bot', is_bot: true, can_join_groups: true,
+    can_read_all_group_messages: false, supports_inline_queries: false,
+    can_connect_to_business: false, has_main_web_app: true,
+    has_topics_enabled: false, allows_users_to_create_topics: false,
+    can_manage_bots: false, supports_join_request_queries: false,
+  } });
+  registerBotHandlers(bot, { ...deps, instruction: { send } });
+  const user = { id: BUYER.id, first_name: 'Buyer', is_bot: false } as const;
+  await bot.handleUpdate({ update_id: 1, message: {
+    message_id: 1, date: 1, chat: { id: BUYER.id, type: 'private', first_name: 'Buyer' }, from: user,
+    text: '/instruction', entities: [{ type: 'bot_command', offset: 0, length: 12 }],
+  } });
+  expect(send).toHaveBeenCalledExactlyOnceWith(BUYER.id);
+});
 
 describe('/start', () => {
   it('asks to subscribe first and saves the user', async () => {

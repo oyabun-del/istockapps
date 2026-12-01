@@ -19,12 +19,16 @@ import {
   safeIsSubscribed,
 } from './subscription-gate.js';
 import { BOT_TEXT } from './texts.js';
+import { createInstructionVideo, type InstructionVideo } from './instruction-video.js';
+import type { OrderService } from '../services/order-service.js';
 
 const ORDER_PAYLOAD = /^\d+$/;
 const MENU_BUTTON_TEXT = 'Магазин';
 const PUBLIC_COMMANDS = [
   { command: 'start', description: 'Открыть магазин' },
   { command: 'support', description: 'Поддержка' },
+  { command: 'paysupport', description: 'Помощь с оплатой' },
+  { command: 'instruction', description: 'Видеоинструкция по установке' },
 ];
 /** Shown only in the admins' own chats. */
 const ADMIN_COMMANDS = [
@@ -35,6 +39,7 @@ const ADMIN_COMMANDS = [
   { command: 'broadcast', description: 'Рассылка пользователям' },
   { command: 'balance', description: 'Баланс Install-IOS' },
   { command: 'sync', description: 'Обновить каталог' },
+  { command: 'refundstars', description: 'Вернуть Stars по заказу' },
 ];
 
 export interface BotDeps {
@@ -54,10 +59,13 @@ export interface BotDeps {
   shopAdmin?: ShopAdminHandlerDeps['shopAdmin'];
   /** Sales reports (/stats). */
   salesStats?: ShopAdminHandlerDeps['salesStats'];
+  instruction?: Pick<InstructionVideo, 'send'>;
+  orders?: OrderService;
+  starsSandbox?: boolean;
 }
 
-export function createBot(token: string): Bot {
-  return new Bot(token);
+export function createBot(token: string, sandbox = false): Bot {
+  return new Bot(token, { client: { environment: sandbox ? 'test' : 'prod' } });
 }
 
 export function createChatMemberFetcher(bot: Bot): ChatMemberFetcher {
@@ -73,6 +81,8 @@ export interface TelegramAdapters {
   fetchChannel: ChannelFetcher;
   sender: MessageSender;
   broadcast: BroadcastTelegram;
+  instruction?: InstructionVideo;
+  api?: Bot['api'];
 }
 
 export function createBotTelegram(bot: Bot): TelegramAdapters {
@@ -81,6 +91,8 @@ export function createBotTelegram(bot: Bot): TelegramAdapters {
     fetchChannel: createChannelFetcher(bot),
     sender: createMessageSender(bot),
     broadcast: createBroadcastTelegram(bot),
+    instruction: createInstructionVideo(bot),
+    api: bot.api,
   };
 }
 
@@ -188,7 +200,52 @@ export async function handleAdminCommand(
 }
 
 export function registerBotHandlers(bot: Bot, deps: BotDeps): void {
-  // First, so every handler below runs only for subscribers (with the exceptions listed in the gate).
+  bot.on('pre_checkout_query', async (ctx) => {
+    const query = ctx.preCheckoutQuery;
+    const approved = await deps.orders?.approveStarsCheckout({
+      userId: query.from.id, amount: query.total_amount, currency: query.currency, payload: query.invoice_payload,
+    }, query.id).catch(() => false);
+    if (approved) await ctx.answerPreCheckoutQuery(true);
+    else await ctx.answerPreCheckoutQuery(false, { error_message: 'Счёт недействителен. Откройте магазин и проверьте заказ.' });
+  });
+  bot.on('message:successful_payment', async (ctx) => {
+    const paid = ctx.message.successful_payment;
+    if (!ctx.from) return;
+    await deps.orders?.receiveStarsPayment({
+      userId: ctx.from.id, amount: paid.total_amount, currency: paid.currency, payload: paid.invoice_payload,
+    }, paid.telegram_payment_charge_id, deps.starsSandbox ?? false);
+  });
+  bot.on('message:refunded_payment', async (ctx) => {
+    const refund = ctx.message.refunded_payment;
+    if (ctx.chat.type !== 'private') return;
+    await deps.orders?.receiveStarsRefund({
+      userId: ctx.chat.id, amount: refund.total_amount, currency: refund.currency, payload: refund.invoice_payload,
+    }, refund.telegram_payment_charge_id);
+  });
+  bot.command('instruction', async (ctx) => {
+    if (ctx.chat?.type !== 'private') return;
+    if (!deps.instruction) return;
+    try {
+      await deps.instruction.send(ctx.chat.id);
+    } catch {
+      await ctx.reply('Видео временно недоступно. Попробуйте позже.');
+    }
+  });
+  bot.command('paysupport', (ctx) =>
+    ctx.reply(BOT_TEXT.support, { reply_markup: new InlineKeyboard().url('💬 Написать в поддержку', deps.supportUrl) }),
+  );
+  bot.command('refundstars', async (ctx) => {
+    if (ctx.chat?.type !== 'private' || !ctx.from || !deps.adminIds?.includes(ctx.from.id)) return;
+    const match = /^(\d+)\s+confirmed$/.exec(ctx.match.trim());
+    if (!match) {
+      await ctx.reply('Сверьте отказ FazerCards, затем отправьте /refundstars <номер заказа> confirmed.');
+      return;
+    }
+    const id = Number(match[1]);
+    const refunded = Number.isSafeInteger(id) && await deps.orders?.refundStarsOrder(id);
+    await ctx.reply(refunded ? 'Платёж возвращён.' : 'Заказ недоступен для возврата.');
+  });
+  // Store commands below require a subscription, with the exceptions listed in the gate.
   bot.use((ctx, next) => handleSubscriptionGate(ctx, deps, next));
   bot.command('start', (ctx) => handleStart(ctx, deps));
   bot.command('support', (ctx) =>

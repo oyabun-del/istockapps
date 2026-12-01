@@ -9,7 +9,7 @@ import { useSecondsUntil } from '../../hooks/useSecondsUntil';
 import { formatCountdown, formatOrderDate, formatOrderTitle } from '../../lib/format';
 import type { IconName } from '../../lib/icons';
 import { ORDER_STATUS_META, isFreeOrder, type Tone } from '../../lib/order-status';
-import { openExternalLink } from '../../lib/telegram';
+import { openPaymentLink } from '../../lib/telegram';
 
 const DOT_CLASSES: Record<Tone, string> = {
   info: 'bg-secondary',
@@ -63,8 +63,8 @@ function Actions({ order }: { order: OrderDto }) {
   switch (order.status) {
     case 'awaiting_payment':
       return order.paymentUrl ? (
-        <Button isFullWidth icon="credit_card" onClick={() => openExternalLink(order.paymentUrl as string)}>
-          Оплатить {formatRub(order.amountKopecks)}
+        <Button isFullWidth icon="credit_card" onClick={() => openPaymentLink(order.paymentUrl as string, order.paymentMethod)}>
+          Оплатить {order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}
         </Button>
       ) : (
         <ActionLink to={`/orders/${order.id}`} icon="chevron_right" isPrimary>
@@ -116,7 +116,8 @@ export function OrderCard({ order }: { order: OrderDto }) {
             </span>
           </span>
           <span className="tabular text-body-sm text-on-surface-variant">
-            Заказ #{order.id}, {isFreeOrder(order) ? 'бесплатно по промокоду' : formatRub(order.amountKopecks)}
+            Заказ #{order.id}, {isFreeOrder(order) ? 'бесплатно по промокоду'
+              : order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}
             {!isFreeOrder(order) && order.discountKopecks > 0 && (
               <span className="text-success">, скидка {formatRub(order.discountKopecks)}</span>
             )}

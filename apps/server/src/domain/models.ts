@@ -30,6 +30,7 @@ export interface Order {
   discountKopecks: number;
   /** What the buyer pays (subtotal minus discount); checked against the payment. */
   amountKopecks: number;
+  amountStars?: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
   paymentId: string | null;
@@ -64,7 +65,7 @@ export type NewOrder = Pick<
   | 'paymentMethod'
   | 'status'
 > &
-  Partial<Pick<Order, 'promoCodeId' | 'digitalRequest' | 'digitalState'>>;
+  Partial<Pick<Order, 'promoCodeId' | 'digitalRequest' | 'digitalState' | 'amountStars'>>;
 
 export type OrderPatch = Partial<
   Pick<
@@ -102,6 +103,9 @@ export type NewPromoCode = Pick<PromoCode, 'code' | 'maxApps' | 'createdBy' | 'k
 
 /** Sales of a period; revenue figures leave out test payments, which are counted on their own. */
 export interface SalesSummary {
+  starsOrders?: number;
+  revenueStars?: number;
+  refundedStars?: number;
   /** Orders paid in the period and not refunded. */
   paidOrders: number;
   appsSold: number;

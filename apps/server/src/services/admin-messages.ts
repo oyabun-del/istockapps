@@ -14,6 +14,7 @@ const METHOD_LABELS: Record<PaymentMethod, string> = {
   CARD: 'Карта',
   CRYPTO: 'Крипта (USDT)',
   PROMO: 'Промокод',
+  XTR: 'Telegram Stars',
 };
 
 const MS_PER_MINUTE = 60_000;
@@ -61,7 +62,7 @@ export function purchaseMessage(order: Order, user: User | null, isSandbox: bool
   const html = joinLines([
     `🛒 <b>Новая покупка</b> · заказ <b>#${order.id}</b>`,
     appsQuote(order),
-    `💰 <b>${formatRub(order.amountKopecks)}</b> · ${METHOD_LABELS[order.paymentMethod]}`,
+    `💰 <b>${order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}</b> · ${METHOD_LABELS[order.paymentMethod]}`,
     order.discountKopecks > 0 ? `🏷 Скидка: <b>${formatRub(order.discountKopecks)}</b>` : null,
     order.promoCodeId !== null ? '🎟 По промокоду' : null,
     `👤 ${describeUser(user, order.userId)}`,

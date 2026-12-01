@@ -32,6 +32,8 @@ model Order {
   subtotalKopecks Int
   discountKopecks Int          @default(0)
   amountKopecks   Int
+  amountStars     Int?
+  starsCheckoutId String?
   paymentMethod   String
   status          String
   paymentId       String?      @unique

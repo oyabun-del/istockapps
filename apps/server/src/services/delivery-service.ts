@@ -38,6 +38,7 @@ export interface DeliveryServiceDeps {
   logger: Logger;
   /** The limits the cart promises (env); an order that reports others is logged once per distinct pair. */
   expectedLimits?: DeliveryLimits;
+  allowSandboxStarsDelivery?: boolean;
   now?: () => Date;
 }
 
@@ -194,6 +195,9 @@ export class DeliveryService {
   private async getAppOrder(userId: number, orderId: number): Promise<Order> {
     const order = await getOwnedOrder(this.deps.repos.orders, userId, orderId);
     if (order.digitalRequest) throw new AppError('INVALID_STATE', 'Выдача этого заказа выполняется автоматически.');
+    if (order.paymentMethod === 'XTR' && order.isSandbox && !this.deps.allowSandboxStarsDelivery) {
+      throw new AppError('INVALID_STATE', 'Тестовый платёж не открывает выдачу приложения.');
+    }
     return order;
   }
 

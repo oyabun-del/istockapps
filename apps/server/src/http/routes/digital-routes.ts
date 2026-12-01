@@ -17,6 +17,11 @@ const steamId = z.number().int().positive().max(4_294_967_295);
 const purchase = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('card'), categoryId: sku, cardId: sku }),
   z.object({
+    kind: z.literal('stars'),
+    username: z.string().trim().regex(/^@?[A-Za-z0-9_]{5,32}$/).transform((value) => `@${value.replace(/^@/, '').toLowerCase()}`),
+    quantity: z.number().int().positive().max(100_000),
+  }),
+  z.object({
     kind: z.literal('topup'),
     steamLogin: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.-]+$/),
     amount: z.string().regex(/^\d{1,5}(?:\.\d{1,2})?$/)
@@ -70,7 +75,7 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
 }): void {
   const { digital } = deps;
   app.get('/digital', async () => ok({
-    enabled: Boolean(digital?.shop), kinds: digital?.shop?.kinds ?? [], categories: digital?.shop?.categories() ?? [],
+    enabled: Boolean(digital?.shop?.kinds.length), kinds: digital?.shop?.kinds ?? [], categories: digital?.shop?.categories() ?? [],
   }));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);

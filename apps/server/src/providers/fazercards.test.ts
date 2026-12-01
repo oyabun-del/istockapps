@@ -6,6 +6,7 @@ describe('FazerCards', () => {
     [{ kind: 'card', categoryId: 'pubg_mobile', cardId: 'sku' }, 'giftcards/order', { category_id: 'pubg_mobile', card_id: 'sku', quantity: 1 }],
     [{ kind: 'topup', steamLogin: 'buyer', amount: '100.00' }, 'steam-topup/order', { steamLogin: 'buyer', currency: 'RUB', amount: '100.00' }],
     [{ kind: 'gift', appId: 123, subId: 456, region: 'RU', inviteUrl: 'https://s.team/p/a/b' }, 'steam-gifts/order', { app_id: 123, sub_id: 456, region: 'RU', invite_url: 'https://s.team/p/a/b' }],
+    [{ kind: 'stars', username: '@receiver', quantity: 50 }, 'telegram/stars/buy', { telegram_username: '@receiver', quantity: 50 }],
   ] as const)('submits %j with a stable idempotency key', async (purchase, path, body) => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ ok: true, order: { id: 'ord-42', status: 'processing' } }));
     const api = new FazerCards('test-key', fetcher);

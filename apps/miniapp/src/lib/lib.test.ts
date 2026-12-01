@@ -13,6 +13,7 @@ import {
   hapticImpact,
   initTelegram,
   openExternalLink,
+  openPaymentLink,
   openTelegramLink,
   showBackButton,
 } from './telegram';
@@ -42,6 +43,15 @@ function installWebApp(overrides: Record<string, unknown> = {}) {
   window.Telegram = { WebApp: webApp as never };
   return webApp;
 }
+
+it('opens a Stars invoice in Telegram without using the external payment link', () => {
+  const openInvoice = vi.fn();
+  const { openLink } = installWebApp({ openInvoice });
+  const refresh = vi.fn();
+  openPaymentLink('https://t.me/$test', 'XTR', refresh);
+  expect(openInvoice).toHaveBeenCalledExactlyOnceWith('https://t.me/$test', refresh);
+  expect(openLink).not.toHaveBeenCalled();
+});
 
 describe('api client', () => {
   it('sends initData and unwraps the envelope', async () => {

@@ -16,6 +16,7 @@ type Props = {
 const HINTS: Record<ActivePaymentMethod, string> = {
   SBP: 'Оплата в приложении вашего банка',
   CARD: 'Visa, Mastercard, МИР',
+  XTR: 'С баланса Stars в Telegram',
 };
 
 /** Why a method cannot pay this cart, or null when it can. */

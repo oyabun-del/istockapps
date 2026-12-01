@@ -22,10 +22,11 @@ export const PAYMENT_METHOD_META: Record<PaymentMethod, PaymentMethodMeta> = {
   CARD: { label: 'Карта РФ', payLabel: 'Оплатить картой', icon: 'credit_card', iconClass: 'text-primary' },
   CRYPTO: { label: 'USDT', payLabel: 'Оплатить в USDT', icon: 'currency_bitcoin', iconClass: 'text-success' },
   PROMO: { label: 'Промокод', payLabel: 'Получить бесплатно', icon: 'sell', iconClass: 'text-success' },
+  XTR: { label: 'Telegram Stars', payLabel: 'Оплатить Stars', icon: 'credit_card', iconClass: 'text-primary' },
 };
 
 /** The payment service whose page takes each method's payment. */
-export const PAYMENT_PROCESSORS: Record<ActivePaymentMethod, string> = { SBP: 'Platega', CARD: 'CisPay' };
+export const PAYMENT_PROCESSORS: Record<ActivePaymentMethod, string> = { SBP: 'Platega', CARD: 'CisPay', XTR: 'Telegram' };
 
 /** Paid for by a free promo code: there is no amount worth showing. */
 export function isFreeOrder(order: { paymentMethod: PaymentMethod }): boolean {

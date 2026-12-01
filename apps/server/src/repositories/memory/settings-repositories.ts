@@ -84,8 +84,10 @@ export class MemoryStatsRepository implements StatsRepository {
     const orders = this.sources.orders();
     const paid = orders.filter((order) => isPaidStatus(order.status) && isWithin(order.paidAt, range));
     const isFree = (order: Order): boolean => order.paymentMethod === 'PROMO';
-    const real = paid.filter((order) => !order.isSandbox && !isFree(order));
-    const sandbox = paid.filter((order) => order.isSandbox && !isFree(order));
+    const isRub = (order: Order): boolean => !isFree(order) && order.paymentMethod !== 'XTR';
+    const real = paid.filter((order) => !order.isSandbox && isRub(order));
+    const stars = paid.filter((order) => !order.isSandbox && order.paymentMethod === 'XTR');
+    const sandbox = paid.filter((order) => order.isSandbox && isRub(order));
     const free = paid.filter(isFree);
     const byId = new Map(orders.map((order) => [order.id, order]));
     const refunded = this.sources
@@ -96,6 +98,10 @@ export class MemoryStatsRepository implements StatsRepository {
 
     return {
       paidOrders: real.length,
+      ...(stars.length > 0 && { starsOrders: stars.length, revenueStars: sumOf(stars, (order) => order.amountStars ?? 0) }),
+      ...(refunded.some((order) => order.paymentMethod === 'XTR') && {
+        refundedStars: sumOf(refunded, (order) => order.paymentMethod === 'XTR' ? order.amountStars ?? 0 : 0),
+      }),
       appsSold: sumOf(real, (order) => order.items.length),
       revenueKopecks: sumOf(real, (order) => order.amountKopecks),
       discountKopecks: sumOf(real, (order) => order.discountKopecks),
@@ -105,9 +111,9 @@ export class MemoryStatsRepository implements StatsRepository {
       freeApps: sumOf(free, (order) => order.items.length),
       sandboxOrders: sandbox.length,
       sandboxKopecks: sumOf(sandbox, (order) => order.amountKopecks),
-      createdOrders: orders.filter((order) => !isFree(order) && isWithin(order.createdAt, range)).length,
-      refunds: refunded.length,
-      refundedKopecks: sumOf(refunded, (order) => order.amountKopecks),
+      createdOrders: orders.filter((order) => isRub(order) && isWithin(order.createdAt, range)).length,
+      refunds: refunded.filter(isRub).length,
+      refundedKopecks: sumOf(refunded.filter(isRub), (order) => order.amountKopecks),
       newUsers: this.sources.userCreationDates().filter((date) => isWithin(date, range)).length,
       topApps: topApps(real),
     };

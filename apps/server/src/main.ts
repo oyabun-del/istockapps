@@ -23,7 +23,7 @@ async function main(): Promise<void> {
   });
 
   // TELEGRAM_OFFLINE wins even when a token is set: the bot is neither created nor started.
-  const bot = env.BOT_TOKEN && !env.TELEGRAM_OFFLINE ? createBot(env.BOT_TOKEN) : null;
+  const bot = env.BOT_TOKEN && !env.TELEGRAM_OFFLINE ? createBot(env.BOT_TOKEN, env.TELEGRAM_STARS_SANDBOX) : null;
   const telegram = bot ? createBotTelegram(bot) : createOfflineTelegram({ channel: env.REQUIRED_CHANNEL, logger });
   const container = createContainer(env, telegram, logger);
   if (bot) {
@@ -39,6 +39,9 @@ async function main(): Promise<void> {
       broadcasts: container.broadcasts,
       shopAdmin: container.shopAdmin,
       salesStats: container.salesStats,
+      instruction: telegram.instruction,
+      orders: container.appDeps.orders,
+      starsSandbox: env.TELEGRAM_STARS_SANDBOX,
     });
   }
 
@@ -69,7 +72,7 @@ async function main(): Promise<void> {
   // Long polling; runs until bot.stop(). The HTTP API keeps working if the bot fails.
   bot
     .start({
-      allowed_updates: ['message', 'callback_query'],
+      allowed_updates: ['message', 'callback_query', 'pre_checkout_query'],
       onStart: (info) => logger.info({ bot: info.username }, 'Bot started'),
     })
     .catch((error: unknown) => logger.error({ err: getErrorMessage(error) }, 'Bot polling stopped'));

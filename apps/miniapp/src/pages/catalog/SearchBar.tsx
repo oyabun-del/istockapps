@@ -8,15 +8,15 @@ type Props = {
 export function SearchBar({ value, onChange }: Props) {
   return (
     <div className="relative flex w-full items-center">
-      <Icon name="search" className="pointer-events-none absolute left-4 text-[20px] text-outline" />
+      <Icon name="search" className="pointer-events-none absolute left-3.5 text-[18px] text-outline" />
       <input
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="Поиск приложений и игр"
+        placeholder="Поиск iOS-приложений"
         aria-label="Поиск приложений"
         enterKeyHint="search"
-        className="h-11 w-full rounded-full bg-surface-container-high pl-11 pr-10 text-body-md text-on-surface shadow-sm transition-all placeholder:text-outline focus:bg-surface-container-highest focus:outline-none focus:ring-2 focus:ring-primary-container/60 [&::-webkit-search-cancel-button]:hidden"
+        className="h-11 w-full rounded-full bg-surface-container-low pl-10 pr-10 text-body-md text-on-surface transition-colors placeholder:text-outline focus:bg-surface-container focus:outline-none focus:ring-2 focus:ring-primary-container/60 [&::-webkit-search-cancel-button]:hidden"
       />
       {value && (
         <button

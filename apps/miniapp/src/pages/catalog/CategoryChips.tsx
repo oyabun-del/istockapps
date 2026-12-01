@@ -15,7 +15,7 @@ export function CategoryChips({ categories, activeId, onSelect }: Props) {
   if (categories.length === 0) return null;
 
   return (
-    <div role="tablist" aria-label="Категории" className="-mx-margin flex items-center gap-space-xs overflow-x-auto px-margin pb-1">
+    <div role="tablist" aria-label="Категории" className="-mx-margin flex items-center gap-1.5 overflow-x-auto px-margin">
       {categories.map((category) => {
         const isActive = category.id === activeId;
         return (
@@ -28,7 +28,7 @@ export function CategoryChips({ categories, activeId, onSelect }: Props) {
               hapticImpact('light');
               onSelect(category.id);
             }}
-            className={`relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface-container px-3.5 py-1.5 text-label-md transition-[color,transform] duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary active:scale-95 ${
+            className={`relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-label-md transition-[color,transform] duration-200 before:absolute before:inset-x-0 before:inset-y-1.5 before:rounded-full before:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary active:scale-95 ${
               isActive ? 'text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
@@ -36,7 +36,7 @@ export function CategoryChips({ categories, activeId, onSelect }: Props) {
               <motion.span
                 layoutId="category-active"
                 transition={HIGHLIGHT_SPRING}
-                className="absolute inset-0 rounded-full bg-primary-container shadow-sm"
+                className="absolute inset-x-0 inset-y-1.5 rounded-full bg-primary-container"
               />
             )}
             <Icon name={toIconName(category.icon)} className="relative text-[16px]" />

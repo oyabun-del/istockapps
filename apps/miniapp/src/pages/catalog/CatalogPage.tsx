@@ -1,6 +1,6 @@
 import { discountTierFor, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
 import { ErrorState, EmptyState, Skeleton } from '../../components/ui/StateViews';
@@ -22,6 +22,7 @@ const SKELETON_ROWS = 4;
 export function CatalogPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL_CATEGORY);
+  const appsHeading = useRef<HTMLHeadingElement>(null);
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
   const isBrowsing = !search.trim() && category === ALL_CATEGORY;
 
@@ -44,24 +45,30 @@ export function CatalogPage() {
     setCategory(ALL_CATEGORY);
   };
 
+  const goToApps = () => {
+    appsHeading.current?.focus({ preventScroll: true });
+    appsHeading.current?.scrollIntoView?.({ block: 'start' });
+  };
+
   return (
     <Page subtitle="Каталог">
       <h1 className="sr-only">Каталог</h1>
-      <div className="flex flex-col gap-space-sm">
+      <div className="flex flex-col gap-space-md">
         <SearchBar value={search} onChange={setSearch} />
         <CategoryChips categories={categories.data ?? []} activeId={category} onSelect={setCategory} />
       </div>
-      {isBrowsing && <CatalogServiceLinks {...storefront} />}
-      <div className="mt-space-lg flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <h2 className="text-headline-md">
+      {isBrowsing && <CatalogServiceLinks {...storefront} onAppsClick={goToApps} />}
+      <div className="mt-space-xl flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <h2 ref={appsHeading} tabIndex={-1}
+          className="flex scroll-mt-[calc(4rem+var(--tg-content-safe-area-inset-top,0px))] items-center gap-2 text-headline-sm focus:outline-none before:h-4 before:w-1 before:rounded-full before:bg-primary">
           {search.trim() ? 'Результаты поиска' : 'iOS-приложения'}
         </h2>
         {apps.data && <span className="text-label-md text-on-surface-variant">{formatAppCount(apps.data.length)}</span>}
       </div>
 
-      <section aria-label="Список приложений" aria-busy={apps.isFetching} className="mt-space-sm space-y-2">
+      <section aria-label="Список приложений" aria-busy={apps.isFetching} className="mt-space-sm space-y-space-md">
         {apps.isPending &&
-          Array.from({ length: SKELETON_ROWS }, (_, index) => <Skeleton key={index} className="h-[68px]" />)}
+          Array.from({ length: SKELETON_ROWS }, (_, index) => <Skeleton key={index} className="h-[72px]" />)}
 
         {apps.isError && <ErrorState message={errorMessage(apps.error)} onRetry={() => void apps.refetch()} />}
 
@@ -79,7 +86,7 @@ export function CatalogPage() {
         )}
 
         {!!apps.data?.length && (
-          <ul className="divide-y divide-outline-variant/60 rounded-2xl bg-surface-container px-3">
+          <ul className="space-y-space-md">
             {apps.data.map((app) => (
               <li key={app.id}>
                 <AppRow app={app} isInCart={cartIds.includes(app.id)} discountPerItemKopecks={discountPerItemKopecks}

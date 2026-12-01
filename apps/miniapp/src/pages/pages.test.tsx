@@ -17,11 +17,12 @@ const CATEGORIES = [
 
 describe('CatalogPage', () => {
   it('links to available digital services and hides those links while searching apps', async () => {
+    const roblox = { id: 'roblox_ru', name: 'Roblox (RU)', section: 'roblox' as const };
     vi.spyOn(api, 'categories').mockResolvedValue(CATEGORIES);
     vi.spyOn(api, 'apps').mockResolvedValue([SBER]);
     vi.spyOn(api, 'digitalCatalog').mockResolvedValue({
       enabled: true, kinds: ['gift', 'card'],
-      categories: [{ id: 'roblox_ru', name: 'Roblox (RU)', section: 'roblox' }],
+      categories: [roblox],
     });
 
     renderWithProviders(<CatalogPage />);
@@ -29,9 +30,12 @@ describe('CatalogPage', () => {
     expect(await screen.findByRole('link', { name: /Steam/ })).toHaveAttribute('href', '/digital?service=steam-gift');
     expect(screen.getByRole('link', { name: /Roblox/ })).toHaveAttribute('href', '/digital?service=roblox');
     expect(screen.queryByRole('link', { name: /PlayStation/ })).not.toBeInTheDocument();
+    const sections = within(screen.getByRole('navigation', { name: 'Разделы каталога' }));
+    await userEvent.click(sections.getByRole('button', { name: /iOS-приложения/ }));
+    expect(screen.getByRole('heading', { name: 'iOS-приложения' })).toHaveFocus();
 
     await userEvent.type(screen.getByLabelText('Поиск приложений'), 'Сбер');
-    expect(screen.queryByRole('navigation', { name: 'Пополнения и подарочные карты' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Разделы каталога' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Результаты поиска' })).toBeInTheDocument();
   });
 
@@ -41,8 +45,11 @@ describe('CatalogPage', () => {
 
     renderWithProviders(<CatalogPage />);
 
-    expect(await screen.findByText('СберБанк Онлайн')).toBeInTheDocument();
-    expect(screen.getByText('349 ₽')).toBeInTheDocument();
+    const list = within(screen.getByRole('region', { name: 'Список приложений' }));
+    const appLink = await list.findByRole('link', { name: /^СберБанк Онлайн/ });
+    expect(appLink).toHaveAttribute('href', '/apps/sberbank');
+    expect(appLink).toHaveTextContent('349 ₽');
+    expect(list.queryByText(SBER.subtitle)).not.toBeInTheDocument();
     expect(screen.getByText('1 приложение')).toBeInTheDocument();
 
     await userEvent.click(await screen.findByRole('tab', { name: /Игры/ }));
@@ -96,6 +103,7 @@ describe('CatalogPage cart', () => {
     const bar = screen.getByRole('link', { name: 'Корзина: 3\u00a0приложения, скидка 300\u00a0₽' });
     expect(within(bar).getByText('747 ₽')).toBeInTheDocument();
     expect(within(bar).getByText('447 ₽')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Canva/ })).toHaveTextContent('99 ₽');
     expect(screen.getByRole('button', { name: 'Убрать Canva из корзины' })).toHaveAttribute('aria-pressed', 'true');
     // Prices come from the catalog list already on screen.
     expect(app).not.toHaveBeenCalled();

@@ -13,7 +13,7 @@ export function SearchBar({ value, onChange }: Props) {
         type="search"
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        placeholder="Поиск удалённых приложений и игр…"
+        placeholder="Поиск приложений и игр"
         aria-label="Поиск приложений"
         enterKeyHint="search"
         className="h-11 w-full rounded-full bg-surface-container-high pl-11 pr-10 text-body-md text-on-surface shadow-sm transition-all placeholder:text-outline focus:bg-surface-container-highest focus:outline-none focus:ring-2 focus:ring-primary-container/60 [&::-webkit-search-cancel-button]:hidden"

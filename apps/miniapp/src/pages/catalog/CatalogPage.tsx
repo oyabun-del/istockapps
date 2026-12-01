@@ -1,32 +1,27 @@
 import { discountTierFor, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
-import { AnimatePresence, motion } from 'motion/react';
-import { useRef, useState } from 'react';
+import { useState } from 'react';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
-import { SupportButton } from '../../components/SupportButton';
 import { ErrorState, EmptyState, Skeleton } from '../../components/ui/StateViews';
-import { Icon } from '../../components/ui/Icon';
 import { useAddToCart } from '../../hooks/useCart';
 import { useDebounce } from '../../hooks/useDebounce';
 import { api, errorMessage } from '../../lib/api';
 import { cartStore, formatAppCount, useCartIds } from '../../lib/cart';
-import { EASE_OUT_EXPO, LIST_STAGGER_S } from '../../lib/motion';
 import { queryKeys } from '../../lib/queries';
 import { storefrontSections } from '../digital/storefront';
 import { AppRow } from './AppRow';
-import { CatalogOverview } from './CatalogOverview';
+import { CatalogServiceLinks } from './CatalogServiceLinks';
 import { CategoryChips } from './CategoryChips';
 import { SearchBar } from './SearchBar';
 
 const SEARCH_DEBOUNCE_MS = 300;
 const ALL_CATEGORY = 'all';
-const SKELETON_ROWS = 5;
+const SKELETON_ROWS = 4;
 
 export function CatalogPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL_CATEGORY);
-  const appsHeading = useRef<HTMLHeadingElement>(null);
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
   const isBrowsing = !search.trim() && category === ALL_CATEGORY;
 
@@ -52,29 +47,21 @@ export function CatalogPage() {
   return (
     <Page subtitle="Каталог">
       <h1 className="sr-only">Каталог</h1>
-      <div className="flex flex-col gap-space-lg">
+      <div className="flex flex-col gap-space-sm">
         <SearchBar value={search} onChange={setSearch} />
         <CategoryChips categories={categories.data ?? []} activeId={category} onSelect={setCategory} />
       </div>
-      {isBrowsing && (
-        <div className="mt-space-lg flex flex-col gap-space-xl">
-          <CatalogOverview {...storefront} onBrowseApps={() => {
-            appsHeading.current?.focus({ preventScroll: true });
-            appsHeading.current?.scrollIntoView?.({ block: 'start' });
-          }} />
-        </div>
-      )}
-      <div className="mt-space-xl flex items-baseline justify-between gap-2">
-        <h2 ref={appsHeading} tabIndex={-1}
-          className="scroll-mt-[calc(4.5rem+var(--tg-content-safe-area-inset-top,0px))] border-l-[3px] border-primary pl-2.5 text-headline-sm focus:outline-none">
+      {isBrowsing && <CatalogServiceLinks {...storefront} />}
+      <div className="mt-space-lg flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+        <h2 className="text-headline-md">
           {search.trim() ? 'Результаты поиска' : 'iOS-приложения'}
         </h2>
         {apps.data && <span className="text-label-md text-on-surface-variant">{formatAppCount(apps.data.length)}</span>}
       </div>
 
-      <section aria-label="Список приложений" aria-busy={apps.isFetching} className="mt-space-md flex flex-col gap-space-md">
+      <section aria-label="Список приложений" aria-busy={apps.isFetching} className="mt-space-sm space-y-2">
         {apps.isPending &&
-          Array.from({ length: SKELETON_ROWS }, (_, index) => <Skeleton key={index} className="h-[72px]" />)}
+          Array.from({ length: SKELETON_ROWS }, (_, index) => <Skeleton key={index} className="h-[68px]" />)}
 
         {apps.isError && <ErrorState message={errorMessage(apps.error)} onRetry={() => void apps.refetch()} />}
 
@@ -91,34 +78,17 @@ export function CatalogPage() {
           />
         )}
 
-        <AnimatePresence initial mode="popLayout">
-          {apps.data?.map((app, index) => (
-            <motion.div
-              key={app.id}
-              layout="position"
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0, transition: { duration: 0.42, ease: EASE_OUT_EXPO, delay: index * LIST_STAGGER_S } }}
-              exit={{ opacity: 0, scale: 0.97, transition: { duration: 0.16 } }}
-            >
-              <AppRow
-                app={app}
-                isInCart={cartIds.includes(app.id)}
-                discountPerItemKopecks={discountPerItemKopecks}
-                onToggleCart={toggleCart}
-              />
-            </motion.div>
-          ))}
-        </AnimatePresence>
+        {!!apps.data?.length && (
+          <ul className="divide-y divide-outline-variant/60 rounded-2xl bg-surface-container px-3">
+            {apps.data.map((app) => (
+              <li key={app.id}>
+                <AppRow app={app} isInCart={cartIds.includes(app.id)} discountPerItemKopecks={discountPerItemKopecks}
+                  onToggleCart={toggleCart} />
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
-      {isBrowsing && (
-        <section className="my-space-xl flex flex-col gap-3 rounded-2xl bg-surface-container p-space-lg">
-          <h2 className="flex items-center gap-2 text-headline-sm">
-            <Icon name="support_agent" className="text-[20px] text-primary" />
-            Поддержка в Telegram
-          </h2>
-          <SupportButton isSecondary />
-        </section>
-      )}
       <CartBar hasBottomNav />
     </Page>
   );

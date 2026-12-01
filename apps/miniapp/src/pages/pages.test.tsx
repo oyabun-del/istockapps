@@ -16,7 +16,7 @@ const CATEGORIES = [
 ];
 
 describe('CatalogPage', () => {
-  it('links to available digital services and hides the overview while searching apps', async () => {
+  it('links to available digital services and hides those links while searching apps', async () => {
     vi.spyOn(api, 'categories').mockResolvedValue(CATEGORIES);
     vi.spyOn(api, 'apps').mockResolvedValue([SBER]);
     vi.spyOn(api, 'digitalCatalog').mockResolvedValue({
@@ -30,10 +30,8 @@ describe('CatalogPage', () => {
     expect(screen.getByRole('link', { name: /Roblox/ })).toHaveAttribute('href', '/digital?service=roblox');
     expect(screen.queryByRole('link', { name: /PlayStation/ })).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /iOS-приложения/ }));
-    expect(screen.getByRole('heading', { name: 'iOS-приложения' })).toHaveFocus();
     await userEvent.type(screen.getByLabelText('Поиск приложений'), 'Сбер');
-    expect(screen.queryByRole('heading', { name: 'Навигация по разделам' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('navigation', { name: 'Пополнения и подарочные карты' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Результаты поиска' })).toBeInTheDocument();
   });
 

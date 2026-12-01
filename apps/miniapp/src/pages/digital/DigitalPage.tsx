@@ -288,7 +288,7 @@ function DigitalForm({ section }: { section: Section }) {
                       <span className={`flex h-full cursor-pointer flex-col justify-between gap-2 rounded-2xl border border-transparent bg-surface-container p-3 peer-checked:border-primary peer-checked:bg-primary/10 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:cursor-default ${section.id === 'pubg' ? 'min-h-28' : 'min-h-24 text-center'}`}>
                         {section.id === 'pubg' && <Icon name="sell" className="self-start rounded-lg bg-surface-container-high p-1.5 text-[18px] text-primary" />}
                         <span className="break-words text-headline-sm">{name}</span>
-                        <span className="text-label-lg text-primary">{formatRub(priceKopecks)}</span>
+                        <span className="break-words text-headline-md font-bold tabular-nums text-on-surface">{formatRub(priceKopecks)}</span>
                       </span>
                     </label>
                   ))}

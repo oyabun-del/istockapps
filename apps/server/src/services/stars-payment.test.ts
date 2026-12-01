@@ -37,6 +37,18 @@ function setup() {
   return { ctx, orders, send, refund };
 }
 
+it('offers Platega SBP and Stars together and creates the requested invoice type', async () => {
+  const { ctx, orders } = setup();
+  await expect(orders.listPaymentMethods()).resolves.toEqual(['SBP', 'XTR']);
+  const sbp = await orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'SBP' });
+  const stars = await orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'XTR' });
+  expect(sbp.paymentUrl).toContain('/dev/mock-pay/');
+  expect(sbp.amountStars).toBeUndefined();
+  expect(stars.paymentUrl).toBe('https://t.me/$test');
+  vi.spyOn(ctx.payments, 'listMethods').mockRejectedValue(new Error('Platega unavailable'));
+  await expect(orders.listPaymentMethods()).resolves.toEqual(['XTR']);
+});
+
 it('reserves one checkout and sends one video when the verified charge arrives twice', async () => {
   const { ctx, orders, send } = setup();
   const order = await orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'XTR' });

@@ -23,7 +23,7 @@
 
 ## Настройки запуска
 
-- Укажите `TELEGRAM_STARS_KOPECKS_PER_STAR`, рассчитав стоимость одной Stars в копейках с учётом выплат и себестоимости. При включённых Stars новые платные заказы используют `XTR`. Сохранение конфигурации прежнего платёжного провайдера даёт старым открытым счетам время завершиться. После их закрытия можно использовать `PAYMENT_PROVIDER=stars`.
+- Укажите `TELEGRAM_STARS_KOPECKS_PER_STAR`, рассчитав стоимость одной Stars в копейках с учётом выплат и себестоимости. При `PAYMENT_PROVIDER=platega` витрина предлагает СБП через Platega и Telegram Stars. Режим `PAYMENT_PROVIDER=stars` оставляет только Stars. [Правила оплаты цифровых товаров внутри Telegram](https://core.telegram.org/bots/payments-stars)
 - `FAZERCARDS_PRODUCTS=card,topup,gift,stars` включает все разделы. Для работы витрины по-прежнему нужны ключ FazerCards и розничный курс. Раздел Telegram Stars открывается вместе с оплатой Stars.
 - Используйте `TELEGRAM_STARS_SANDBOX=true` с отдельным тестовым ботом и тестовой базой. Тестовые платежи блокируют закупки FazerCards и выдачу через реальный Install‑iOS. Mock-выдачу приложений можно проверить отдельно.
 - Примените миграцию `20261201010000_stars_payments` перед запуском. Docker-образ включает исходный `apps/server/assets/instruction.mp4`, повторные отправки в рамках процесса используют Telegram `file_id`.

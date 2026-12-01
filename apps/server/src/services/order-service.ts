@@ -122,14 +122,17 @@ export class OrderService {
     });
   }
 
-  /** Methods the shop offers (SBP, card) that their provider has enabled right now, in the shop's order. */
+  /** Available methods in storefront order. Real SBP can coexist with Stars. */
   async listPaymentMethods(): Promise<ActivePaymentMethod[]> {
-    if (this.deps.stars) return ['XTR'];
+    const stars = this.deps.stars;
+    if (stars && this.deps.acceptSandboxPayments) return ['XTR'];
     try {
       const methods = await this.deps.payments.listMethods();
+      if (stars) return methods.includes('SBP') ? ['SBP', 'XTR'] : ['XTR'];
       return ACTIVE_PAYMENT_METHODS.filter((method) => method !== 'XTR' && methods.includes(method));
     } catch (error: unknown) {
       this.deps.logger.error({ err: getErrorMessage(error) }, 'Failed to load payment methods');
+      if (stars) return ['XTR'];
       throw new AppError('PAYMENT_PROVIDER_ERROR', 'Платёжный сервис временно недоступен', { cause: error });
     }
   }

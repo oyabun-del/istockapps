@@ -123,7 +123,8 @@ function DigitalForm({ mode, categories }: { mode: Mode; categories: { id: strin
   });
   const currentQuote = JSON.stringify(quote.data?.purchase) === JSON.stringify(purchase) ? quote.data : undefined;
   const availableMethods = methods.data?.filter(({ method }) => method !== 'CARD' || (currentQuote?.priceKopecks ?? 0) >= CARD_MIN_KOPECKS);
-  const starRate = availableMethods?.find(({ method }) => method === 'XTR')?.kopecksPerStar;
+  const starsSelected = method === 'XTR' || (!method && availableMethods?.length === 1);
+  const starRate = starsSelected ? availableMethods?.find(({ method }) => method === 'XTR')?.kopecksPerStar : undefined;
   const busy = quote.isPending || create.isPending;
   const failedQuery = [cards, games, editions, methods].find((query) => query.isError);
 

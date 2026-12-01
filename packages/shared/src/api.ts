@@ -138,10 +138,17 @@ export interface DigitalEditionDto {
   regions: { region: string; priceKopecks: number }[];
 }
 
+export interface DigitalCardCategoryDto {
+  id: string;
+  name: string;
+  section: 'app-store' | 'playstation' | 'roblox' | 'pubg';
+  regionCode?: string;
+}
+
 export interface DigitalCatalogDto {
   enabled: boolean;
   kinds: readonly DigitalProductKind[];
-  categories: { id: string; name: string }[];
+  categories: DigitalCardCategoryDto[];
 }
 
 export interface DigitalCheckoutInput {

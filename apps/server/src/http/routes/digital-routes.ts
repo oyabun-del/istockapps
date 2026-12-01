@@ -3,6 +3,7 @@ import { orderIdParamSchema } from '@istock/shared/schemas';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { AppError } from '../../lib/app-error.js';
+import { fazerSku as sku } from '../../providers/fazercards.js';
 import type { Repositories } from '../../repositories/repositories.js';
 import type { DigitalShop } from '../../services/digital-shop.js';
 import { getOwnedOrder } from '../../services/order-access.js';
@@ -12,7 +13,6 @@ import { toOrderDto } from '../dto.js';
 import { ok } from '../envelope.js';
 import { parseInput } from '../validation.js';
 
-const sku = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
 const steamId = z.number().int().positive().max(4_294_967_295);
 const purchase = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('card'), categoryId: sku, cardId: sku }),
@@ -75,7 +75,7 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
 }): void {
   const { digital } = deps;
   app.get('/digital', async () => ok({
-    enabled: Boolean(digital?.shop?.kinds.length), kinds: digital?.shop?.kinds ?? [], categories: digital?.shop?.categories() ?? [],
+    enabled: Boolean(digital?.shop?.kinds.length), kinds: digital?.shop?.kinds ?? [], categories: await digital?.shop?.categories() ?? [],
   }));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);

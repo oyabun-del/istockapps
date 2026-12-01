@@ -1,9 +1,13 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import type { DigitalCardCategoryDto } from '@istock/shared';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import { ApiError, api } from '../../lib/api';
 import { makeOrder, renderWithProviders } from '../../test/render';
 import { DigitalPage } from './DigitalPage';
+
+const roblox: DigitalCardCategoryDto = { id: 'roblox_ru', name: 'Roblox (RU)', section: 'roblox', regionCode: 'RU' };
+const pubg: DigitalCardCategoryDto = { id: 'pubg_mobile', name: 'PUBG Mobile', section: 'pubg' };
 
 it('opens and closes the bundled installation video from the catalog', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['topup'], categories: [] });
@@ -22,7 +26,7 @@ it('opens and closes the bundled installation video from the catalog', async () 
 it('filters storefront groups and keeps the selected filter on return', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({
     enabled: true, kinds: ['card', 'topup'],
-    categories: [{ id: 'roblox_ru', name: 'Roblox (RU)' }],
+    categories: [roblox],
   });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([]);
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
@@ -39,21 +43,54 @@ it('filters storefront groups and keeps the selected filter on return', async ()
 
 it('keeps PlayStation and Roblox in distinct storefront sections', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [
-    { id: 'roblox_ru', name: 'Roblox (RU)' },
-    { id: 'playstation_tr', name: 'PlayStation (TR)' },
+    roblox,
+    { id: 'playstation_tr', name: 'PlayStation (TR)', section: 'playstation', regionCode: 'TR' },
   ] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([]);
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'XTR', kopecksPerStar: 100 }]);
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
   await userEvent.click(await screen.findByRole('link', { name: 'PlayStation' }));
-  expect(screen.getByRole('radio', { name: 'PlayStation (TR)' })).toBeChecked();
-  expect(screen.queryByRole('radio', { name: 'Roblox (RU)' })).not.toBeInTheDocument();
+  const region = screen.getByRole('group', { name: 'Регион аккаунта' });
+  expect(region).toHaveTextContent('Турция');
+  expect(region.querySelector('img')).toHaveAttribute('src', expect.stringContaining('tr.svg'));
+  expect(region).not.toHaveTextContent('Россия');
   await userEvent.click(screen.getByRole('button', { name: 'К каталогу' }));
   expect(screen.getByRole('link', { name: 'Roblox' })).toBeInTheDocument();
 });
 
+it('groups regional card types, searches by country, and quotes only the newly selected card', async () => {
+  const countries: DigitalCardCategoryDto[] = ['US', 'JP', 'AU', 'FR', 'DE', 'BR', 'GB'].map((regionCode) => ({
+    id: `category_${regionCode}`, name: `Apple Gift Card | ${regionCode}`, section: 'app-store', regionCode,
+  }));
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [
+    ...countries, { id: 'other_uk', name: 'iTunes Gift Card (UK)', section: 'app-store', regionCode: 'GB' },
+  ] });
+  const offers = vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'same-sku', name: 'Номинал', priceKopecks: 10_000 }]);
+  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'iTunes Gift Card · Номинал', priceKopecks: 10_000 });
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  const user = userEvent.setup();
+  renderWithProviders(<DigitalPage />, { route: '/digital?service=app-store', path: '/digital' });
+
+  await user.click(await screen.findByRole('radio', { name: /Номинал/ }));
+  await user.click(screen.getByRole('button', { name: 'США' }));
+  await user.type(screen.getByRole('searchbox', { name: 'Поиск по регионам' }), 'UK');
+  const result = screen.getByRole('button', { name: 'Великобритания' });
+  expect(result.querySelector('img')).toHaveAttribute('src', expect.stringContaining('gb.svg'));
+  expect(screen.queryByRole('button', { name: 'Япония' })).not.toBeInTheDocument();
+  await user.click(result);
+  const types = screen.getByRole('combobox', { name: 'Тип карты' });
+  expect(within(types).getAllByRole('option')).toHaveLength(2);
+  expect(await screen.findByRole('radio', { name: /Номинал/ })).not.toBeChecked();
+  await user.selectOptions(types, 'other_uk');
+  await user.click(await screen.findByRole('radio', { name: /Номинал/ }));
+  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
+
+  expect(offers).toHaveBeenLastCalledWith('other_uk');
+  expect(quote).toHaveBeenCalledWith({ kind: 'card', categoryId: 'other_uk', cardId: 'same-sku' });
+});
+
 it('shows a server quote before creating a gift-card invoice', async () => {
-  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [{ id: 'pubg_mobile', name: 'PUBG Mobile' }] });
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [pubg] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 10_000 }]);
   vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'PUBG Mobile · 60 UC', priceKopecks: 10_000 });
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
@@ -76,7 +113,7 @@ it('shows a server quote before creating a gift-card invoice', async () => {
 });
 
 it('refreshes a stale price and asks the buyer to approve the new total', async () => {
-  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [{ id: 'roblox_ru', name: 'Roblox (RU)' }] });
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [roblox] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'sku', name: '100 Robux', priceKopecks: 10_000 }]);
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
   vi.spyOn(api, 'digitalQuote')

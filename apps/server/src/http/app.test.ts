@@ -167,11 +167,27 @@ describe('digital checkout through HTTP', () => {
 
   beforeEach(async () => {
     await app.close();
-    const shop = new DigitalShop({ cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() }, 100, 0);
+    const cardCategories = vi.fn().mockResolvedValue([
+      { category_id: 'category_jp', name: 'Apple Gift Card | JP' },
+    ]);
+    const shop = new DigitalShop({ cardCategories, cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() }, 100, 0);
     app = await buildApp(baseDeps({ digital: {
       shop,
       readCodes: vi.fn().mockResolvedValue(['PRIVATE-CODE']),
     } }));
+  });
+
+  it('lists a supplier region and quotes the exact category chosen on the storefront', async () => {
+    const headers = authHeader();
+    const catalog = await app.inject({ method: 'GET', url: '/api/digital', headers });
+    expect(catalog.json().data.categories).toContainEqual({
+      id: 'category_jp', name: 'Apple Gift Card | JP', section: 'app-store', regionCode: 'JP',
+    });
+    const quote = await app.inject({
+      method: 'POST', url: '/api/digital/quote', headers,
+      payload: { purchase: { ...purchase, categoryId: 'category_jp' } },
+    });
+    expect(quote.json()).toMatchObject({ success: true, data: { name: 'Apple Gift Card | JP · 60 UC', priceKopecks: 10_000 } });
   });
 
   it('creates a payable order and refuses to expose a code before delivery or to a different buyer', async () => {

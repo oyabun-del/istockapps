@@ -28,6 +28,11 @@ export function redemptionCodes(order: FazerOrder): string[] {
   return [];
 }
 const amount = z.string().regex(/^\d+(?:\.\d+)?$/);
+export const fazerSku = z.string().regex(/^[A-Za-z0-9._-]{1,128}$/);
+const cardCategoriesPage = z.object({
+  items: z.array(z.object({ category_id: z.string(), name: z.string() })),
+  meta: z.object({ has_more: z.boolean(), next_cursor: z.string().nullish() }),
+});
 
 export class FazerCards {
   constructor(private readonly apiKey: string, private readonly fetcher: typeof fetch = fetch) {}
@@ -78,14 +83,34 @@ export class FazerCards {
     return (await this.request(`orders/${orderId.parse(id)}`, orderResponse)).order;
   }
 
+  async cardCategories() {
+    const categories: z.infer<typeof cardCategoriesPage>['items'] = [];
+    const cursors = new Set<string>();
+    const query = new URLSearchParams({ limit: '500' });
+    for (;;) {
+      const { items, meta } = await this.request(`giftcards?${query}`, cardCategoriesPage);
+      categories.push(...items);
+      if (!meta.has_more) return categories;
+
+      const next = meta.next_cursor;
+      if (!next || cursors.has(next)) throw new Error('Invalid FazerCards catalog cursor');
+      cursors.add(next);
+      query.set('cursor', next);
+    }
+  }
+
   async cards(category: string) {
     const result = await this.request(`giftcards/cards?category_id=${encodeURIComponent(category)}`, z.object({
       offers: z.array(z.object({
-        card_id: z.string(), name: z.string(), stock: z.number(), price_usd: amount,
+        card_id: z.string().nullable(), name: z.string(), stock: z.number(), price_usd: amount,
         min_order_quantity: z.number(), max_order_quantity: z.number(),
       })),
     }));
-    return result.offers.filter((card) => card.stock > 0 && card.min_order_quantity <= 1 && card.max_order_quantity >= 1);
+    return result.offers.flatMap((card) => {
+      const id = fazerSku.safeParse(card.card_id);
+      return id.success && card.stock > 0 && card.min_order_quantity <= 1 && card.max_order_quantity >= 1
+        ? [{ ...card, card_id: id.data }] : [];
+    });
   }
 
   async games() {

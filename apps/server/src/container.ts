@@ -145,7 +145,7 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
   const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
     ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, markup,
-      env.FAZERCARDS_PRODUCTS.filter((kind) => kind !== 'stars' || starsEnabled), () => fazer.starsRate())
+      env.FAZERCARDS_PRODUCTS.filter((kind) => kind !== 'stars' || starsEnabled), () => fazer.starsRate(), logger)
     : undefined;
   const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
     logger.warn({ orderId: id }, 'FazerCards order requires manual review');

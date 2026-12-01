@@ -40,6 +40,7 @@ export const ICON_NAMES = [
   'open_in_new',
   'person',
   'qr_code_2',
+  'public',
   'radio_button_checked',
   'radio_button_unchecked',
   'refresh',

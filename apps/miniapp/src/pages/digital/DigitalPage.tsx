@@ -1,4 +1,4 @@
-import { CARD_MIN_KOPECKS, formatRub, LEGAL_PATHS, type ActivePaymentMethod, type DigitalCheckoutInput, type DigitalPurchaseInput } from '@istock/shared';
+import { CARD_MIN_KOPECKS, formatRub, LEGAL_PATHS, type ActivePaymentMethod, type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalPurchaseInput } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
@@ -10,6 +10,7 @@ import { EmptyState, ErrorState, Skeleton } from '../../components/ui/StateViews
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { queryKeys } from '../../lib/queries';
 import type { IconName } from '../../lib/icons';
+import { CardCategoryPicker } from './CardCategoryPicker';
 import { storefrontSections } from './storefront';
 
 const STEAM_AMOUNTS = [300, 500, 1000, 2500, 5000];
@@ -20,7 +21,7 @@ type Section = {
   mode: DigitalPurchaseInput['kind'];
   icon: IconName;
   art?: string;
-  categories: { id: string; name: string }[];
+  categories: DigitalCardCategoryDto[];
 };
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 const FIELD = `min-h-12 w-full rounded-xl border border-outline-variant bg-surface-container-lowest px-3 py-2.5 text-body-md text-on-surface placeholder:text-outline ${FOCUS}`;
@@ -190,8 +191,10 @@ function DigitalForm({ section }: { section: Section }) {
   const { mode, categories } = section;
   const navigate = useNavigate();
   const client = useQueryClient();
-  const [category, setCategory] = useState(categories[0]?.id ?? '');
-  const [cardId, setCardId] = useState('');
+  const [chosenCategory, setCategory] = useState(categories[0]?.id ?? '');
+  const category = categories.some(({ id }) => id === chosenCategory) ? chosenCategory : categories[0]?.id ?? '';
+  const [chosenCard, setCard] = useState<{ category: string; id: string }>();
+  const cardId = chosenCard?.category === category ? chosenCard.id : '';
   const [steamLogin, setSteamLogin] = useState('');
   const [amount, setAmount] = useState('');
   const [appId, setAppId] = useState(0);
@@ -261,20 +264,8 @@ function DigitalForm({ section }: { section: Section }) {
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-space-lg">
         {mode === 'card' && (
           <>
-            <fieldset>
-              <legend className="mb-2 text-label-lg">Регион и тип карты</legend>
-              <div className="flex flex-wrap gap-1 rounded-2xl bg-surface-container-lowest p-1.5">
-                {categories.map(({ id, name }) => (
-                  <label key={id} className="relative min-w-0 flex-1">
-                    <input type="radio" name="category" className="peer sr-only" value={id} checked={category === id}
-                      onChange={() => { setCategory(id); setCardId(''); }} />
-                    <span className={`${CHOICE} h-full cursor-pointer text-on-surface-variant peer-checked:bg-surface-container-high peer-checked:text-primary peer-focus-visible:ring-2 peer-focus-visible:ring-primary`}>
-                      {name}
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
+            <CardCategoryPicker categories={categories} categoryId={category}
+              onSelect={(id) => { setCategory(id); setCard(undefined); }} />
             {category && (
               <fieldset className="min-w-0">
                 <legend className="mb-3 text-headline-sm">{section.id === 'pubg' ? 'Пакет или номинал' : 'Номинал пополнения'}</legend>
@@ -284,7 +275,7 @@ function DigitalForm({ section }: { section: Section }) {
                   {cards.data?.map(({ id, name, priceKopecks }) => (
                     <label key={id} className="relative min-w-0">
                       <input type="radio" name="nominal" className="peer sr-only" value={id}
-                        checked={cardId === id} onChange={() => setCardId(id)} />
+                        checked={cardId === id} onChange={() => setCard({ category, id })} />
                       <span className={`flex h-full cursor-pointer flex-col justify-between gap-2 rounded-2xl border border-transparent bg-surface-container p-3 peer-checked:border-primary peer-checked:bg-primary/10 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:cursor-default ${section.id === 'pubg' ? 'min-h-28' : 'min-h-24 text-center'}`}>
                         {section.id === 'pubg' && <Icon name="sell" className="self-start rounded-lg bg-surface-container-high p-1.5 text-[18px] text-primary" />}
                         <span className="break-words text-headline-sm">{name}</span>

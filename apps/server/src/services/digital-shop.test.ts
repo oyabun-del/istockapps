@@ -5,6 +5,7 @@ import { MemorySettingRepository } from '../repositories/memory/settings-reposit
 
 function setup() {
   const api = {
+    cardCategories: vi.fn().mockResolvedValue([]),
     cards: vi.fn().mockResolvedValue([{ card_id: 'sku', name: '60 UC', price_usd: '1.0000' }]),
     editions: vi.fn().mockResolvedValue([{ sub_id: 17, name: 'Test game', regions: [{ region: 'KZ', price: '2.00' }] }]),
     games: vi.fn().mockResolvedValue([{ appid: 42, name: 'Test game' }]),
@@ -15,6 +16,60 @@ function setup() {
 }
 
 describe('digital shop quotes', () => {
+  it('discovers regional Apple and PlayStation cards and uses their platform markups', async () => {
+    const { api } = setup();
+    api.cardCategories.mockResolvedValue([
+      { category_id: 'category_1', name: 'Apple Gift Card | JP' },
+      { category_id: 'category_2', name: 'iTunes Gift Card (UAE)' },
+      { category_id: 'category_3', name: 'PlayStation®Store Wallet | UK' },
+      { category_id: 'category_4', name: 'PlayStation Network Card (GB)' },
+      { category_id: 'category_5', name: 'PlayStation Saudi Arabia (KSA) (V2)' },
+      { category_id: 'category_6', name: 'Apple Music Gift Card (CA)' },
+      { category_id: 'category_7', name: 'Playstation Gift Card USD' },
+      { category_id: 'playstation_kr', name: 'PlayStation Network Card (JP)' },
+      { category_id: 'playstation_gift_card_inr', name: 'Playstation Gift Card INR' },
+    ]);
+    const markup = new CategoryMarkup(new MemorySettingRepository(), 0);
+    await markup.save('apple', null, 1000);
+    await markup.save('playstation', null, 2000);
+    const shop = new DigitalShop(api, 100, markup);
+
+    const catalog = await shop.categories();
+    const added = catalog.filter(({ id }) => id.startsWith('category_') || id === 'playstation_kr');
+    expect(added).toMatchObject([
+      { id: 'category_1', section: 'app-store', regionCode: 'JP' },
+      { id: 'category_2', section: 'app-store', regionCode: 'AE' },
+      { id: 'category_3', section: 'playstation', regionCode: 'GB' },
+      { id: 'category_4', section: 'playstation', regionCode: 'GB' },
+      { id: 'category_5', section: 'playstation', regionCode: 'SA' },
+    ]);
+    await expect(shop.cards('category_1')).resolves.toMatchObject([{ priceKopecks: 11_000 }]);
+    await expect(shop.quote({ kind: 'card', categoryId: 'category_4', cardId: 'sku' }))
+      .resolves.toMatchObject({ priceKopecks: 12_000 });
+    expect(api.cards.mock.calls).toEqual([['category_1'], ['category_4']]);
+    expect(api.cardCategories).toHaveBeenCalledTimes(1);
+    expect(catalog).toContainEqual({
+      id: 'playstation_gift_card_inr', name: 'Playstation Gift Card INR', section: 'playstation', regionCode: 'IN',
+    });
+  });
+
+  it('keeps already discovered categories available when a catalog refresh fails', async () => {
+    const { api, shop } = setup();
+    api.cardCategories.mockResolvedValueOnce([{ category_id: 'apple_br', name: 'Apple Gift Card BR' }])
+      .mockRejectedValueOnce(new Error('Supplier unavailable'));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const catalog = await shop.categories();
+      expect(catalog).toContainEqual({ id: 'apple_br', name: 'Apple Gift Card BR', section: 'app-store', regionCode: 'BR' });
+      now.mockReturnValue(60_001);
+      await expect(shop.categories()).resolves.toEqual(catalog);
+      await expect(shop.cards('apple_br')).resolves.toHaveLength(1);
+      expect(api.cardCategories).toHaveBeenCalledTimes(2);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
   it('updates prices immediately across regions, isolates categories, and distinguishes zero from reset', async () => {
     const { api } = setup();
     const markup = new CategoryMarkup(new MemorySettingRepository(), 1000);

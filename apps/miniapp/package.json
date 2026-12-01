@@ -14,6 +14,7 @@
   "dependencies": {
     "@istock/shared": "workspace:*",
     "@tanstack/react-query": "^5.104.2",
+    "flag-icons": "7.3.2",
     "motion": "12.43.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",

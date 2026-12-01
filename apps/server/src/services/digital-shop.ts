@@ -1,42 +1,40 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { MAX_ORDER_TOTAL_KOPECKS, type DigitalOfferDto, type DigitalProductKind } from '@istock/shared';
+import { MAX_ORDER_TOTAL_KOPECKS, type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind } from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
+import { silentLogger, type Logger } from '../lib/logger.js';
 import { placeholderIcon } from '../providers/catalog/placeholder-icon.js';
 import type { FazerCards, FazerPurchase } from '../providers/fazercards.js';
+import { existingCardCatalog, mergeCardCatalog, type CardCategory } from './card-catalog.js';
 import type { CategoryMarkup, MarkupCategory } from './category-markup.js';
 
-const CATEGORIES: Record<string, readonly [name: string, markup: MarkupCategory]> = {
-  roblox_ru: ['Roblox (RU)', 'roblox'],
-  roblox_us: ['Roblox (US)', 'roblox'],
-  app_store_itunes_us: ['App Store & iTunes (US)', 'apple'],
-  playstation_us: ['PlayStation (US)', 'playstation'],
-  playstation_tr: ['PlayStation (TR)', 'playstation'],
-  pubg_mobile: ['PUBG Mobile', 'pubg_mobile'],
-  pubg_battlegrounds_global: ['PUBG: BATTLEGROUNDS (Global)', 'pubg_battlegrounds'],
-};
 const MAX_CACHE_ENTRIES = 128;
 const CACHE_MS = 60_000;
 
 export class DigitalShop {
   private readonly cache = new Map<string, { until: number; value: Promise<unknown> }>();
+  private lastCardCatalog = existingCardCatalog;
 
   constructor(
-    private readonly api: Pick<FazerCards, 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
+    private readonly api: Pick<FazerCards, 'cardCategories' | 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
     private readonly rubPerDollar: number,
     private readonly markup: number | Pick<CategoryMarkup, 'get'>,
     readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
     private readonly rateForStars?: FazerCards['starsRate'],
+    private readonly logger: Logger = silentLogger,
   ) {}
 
-  categories() {
-    return this.kinds.includes('card') ? Object.entries(CATEGORIES).map(([id, [name]]) => ({ id, name })) : [];
+  async categories(): Promise<DigitalCardCategoryDto[]> {
+    if (!this.kinds.includes('card')) return [];
+    return [...(await this.cardCatalog()).values()].map(({ id, name, section, regionCode }) => ({
+      id, name, section, regionCode,
+    }));
   }
 
   async cards(category: string): Promise<DigitalOfferDto[]> {
     this.requireKind('card');
-    const [, markup] = this.cardCategory(category);
+    const { markup } = await this.cardCategory(category);
     const offers = await this.cached(`card:${category}`, () => this.api.cards(category));
     return this.priceCards(offers, await this.markupFor(markup));
   }
@@ -58,7 +56,7 @@ export class DigitalShop {
     let priceKopecks: number;
     switch (purchase.kind) {
       case 'card': {
-        const [title, markup] = this.cardCategory(purchase.categoryId);
+        const { name: title, markup } = await this.cardCategory(purchase.categoryId);
         const offers = await this.api.cards(purchase.categoryId);
         const offer = this.priceCards(offers, await this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
         if (!offer) throw this.unavailable();
@@ -108,9 +106,21 @@ export class DigitalShop {
     };
   }
 
-  private cardCategory(id: string): readonly [string, MarkupCategory] {
-    if (!Object.hasOwn(CATEGORIES, id)) throw this.unavailable();
-    return CATEGORIES[id]!;
+  private cardCatalog(): Promise<ReadonlyMap<string, CardCategory>> {
+    return this.cached('card-catalog', async () => {
+      try {
+        this.lastCardCatalog = mergeCardCatalog(await this.api.cardCategories());
+      } catch (error) {
+        this.logger.warn({ err: error }, 'Failed to refresh the FazerCards catalog');
+      }
+      return this.lastCardCatalog;
+    });
+  }
+
+  private async cardCategory(id: string): Promise<CardCategory> {
+    const category = existingCardCatalog.get(id) ?? (await this.cardCatalog()).get(id);
+    if (!category) throw this.unavailable();
+    return category;
   }
 
   private async markupFor(category: MarkupCategory): Promise<number> {

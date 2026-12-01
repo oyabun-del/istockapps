@@ -31,9 +31,28 @@ describe('FazerCards', () => {
       { ...sku, card_id: 'available' },
       { ...sku, card_id: 'bulk-only', min_order_quantity: 2 },
       { ...sku, card_id: 'sold-out', stock: 0 },
+      { ...sku, card_id: null },
     ] }));
     await expect(new FazerCards('test-key', fetcher).cards('pubg_mobile')).resolves.toEqual([
       { ...sku, card_id: 'available' },
+    ]);
+  });
+
+  it('reads all gift-card category pages with the supplier cursor', async () => {
+    const first = { category_id: 'apple_catalog_1', name: 'Apple Gift Card | JP' };
+    const second = { category_id: 'ps_catalog_2', name: 'PlayStation®Store Wallet | UK' };
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(Response.json({
+        ok: true, items: [first], meta: { has_more: true, next_cursor: 'page+/=' },
+      }))
+      .mockResolvedValueOnce(Response.json({
+        ok: true, items: [second], meta: { has_more: false, next_cursor: null },
+      }));
+
+    await expect(new FazerCards('test-key', fetcher).cardCategories()).resolves.toEqual([first, second]);
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.fzr.cards/api/v2/giftcards?limit=500',
+      'https://api.fzr.cards/api/v2/giftcards?limit=500&cursor=page%2B%2F%3D',
     ]);
   });
 

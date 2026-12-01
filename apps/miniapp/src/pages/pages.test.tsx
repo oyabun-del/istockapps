@@ -21,7 +21,7 @@ describe('CatalogPage', () => {
     vi.spyOn(api, 'apps').mockResolvedValue([SBER]);
     vi.spyOn(api, 'digitalCatalog').mockResolvedValue({
       enabled: true, kinds: ['gift', 'card'],
-      categories: [{ id: 'roblox_ru', name: 'Roblox (RU)' }],
+      categories: [{ id: 'roblox_ru', name: 'Roblox (RU)', section: 'roblox' }],
     });
 
     renderWithProviders(<CatalogPage />);

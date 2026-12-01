@@ -1,18 +1,21 @@
 import { discountTierFor, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useRef, useState } from 'react';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
+import { SupportButton } from '../../components/SupportButton';
 import { ErrorState, EmptyState, Skeleton } from '../../components/ui/StateViews';
+import { Icon } from '../../components/ui/Icon';
 import { useAddToCart } from '../../hooks/useCart';
 import { useDebounce } from '../../hooks/useDebounce';
 import { api, errorMessage } from '../../lib/api';
 import { cartStore, formatAppCount, useCartIds } from '../../lib/cart';
 import { EASE_OUT_EXPO, LIST_STAGGER_S } from '../../lib/motion';
 import { queryKeys } from '../../lib/queries';
+import { storefrontSections } from '../digital/storefront';
 import { AppRow } from './AppRow';
+import { CatalogOverview } from './CatalogOverview';
 import { CategoryChips } from './CategoryChips';
 import { SearchBar } from './SearchBar';
 
@@ -23,12 +26,15 @@ const SKELETON_ROWS = 5;
 export function CatalogPage() {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState(ALL_CATEGORY);
+  const appsHeading = useRef<HTMLHeadingElement>(null);
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
+  const isBrowsing = !search.trim() && category === ALL_CATEGORY;
 
   const query = { q: debouncedSearch || undefined, category: category === ALL_CATEGORY ? undefined : category };
   const categories = useQuery({ queryKey: queryKeys.categories, queryFn: api.categories, staleTime: Infinity });
   const apps = useQuery({ queryKey: queryKeys.apps(query), queryFn: () => api.apps(query), placeholderData: (prev) => prev });
   const digital = useQuery({ queryKey: ['digital-catalog'], queryFn: api.digitalCatalog, staleTime: 60_000 });
+  const storefront = storefrontSections(digital.data);
 
   const cartIds = useCartIds();
   const addToCart = useAddToCart();
@@ -45,18 +51,24 @@ export function CatalogPage() {
 
   return (
     <Page subtitle="Каталог">
-      {digital.data?.enabled && (
-        <Link to="/digital" className="mb-space-md rounded-xl bg-surface-container-high p-space-md text-label-lg text-primary">
-          Steam и подарочные карты
-        </Link>
-      )}
-      <div className="flex flex-col gap-space-sm">
+      <h1 className="sr-only">Каталог</h1>
+      <div className="flex flex-col gap-space-lg">
         <SearchBar value={search} onChange={setSearch} />
         <CategoryChips categories={categories.data ?? []} activeId={category} onSelect={setCategory} />
       </div>
-
-      <div className="mt-space-lg flex items-baseline justify-between">
-        <h1 className="text-headline-md tracking-tight text-on-surface">Приложения</h1>
+      {isBrowsing && (
+        <div className="mt-space-lg flex flex-col gap-space-xl">
+          <CatalogOverview {...storefront} onBrowseApps={() => {
+            appsHeading.current?.focus({ preventScroll: true });
+            appsHeading.current?.scrollIntoView?.({ block: 'start' });
+          }} />
+        </div>
+      )}
+      <div className="mt-space-xl flex items-baseline justify-between gap-2">
+        <h2 ref={appsHeading} tabIndex={-1}
+          className="scroll-mt-[calc(4.5rem+var(--tg-content-safe-area-inset-top,0px))] border-l-[3px] border-primary pl-2.5 text-headline-sm focus:outline-none">
+          {search.trim() ? 'Результаты поиска' : 'iOS-приложения'}
+        </h2>
         {apps.data && <span className="text-label-md text-on-surface-variant">{formatAppCount(apps.data.length)}</span>}
       </div>
 
@@ -98,6 +110,15 @@ export function CatalogPage() {
           ))}
         </AnimatePresence>
       </section>
+      {isBrowsing && (
+        <section className="my-space-xl flex flex-col gap-3 rounded-2xl bg-surface-container p-space-lg">
+          <h2 className="flex items-center gap-2 text-headline-sm">
+            <Icon name="support_agent" className="text-[20px] text-primary" />
+            Поддержка в Telegram
+          </h2>
+          <SupportButton isSecondary />
+        </section>
+      )}
       <CartBar hasBottomNav />
     </Page>
   );

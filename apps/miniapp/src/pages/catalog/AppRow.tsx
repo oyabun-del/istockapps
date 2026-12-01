@@ -1,7 +1,6 @@
 import { formatRub, priceItem, type AppDto } from '@istock/shared';
 import { Link } from 'react-router-dom';
 import { AppIcon } from '../../components/ui/AppIcon';
-import { Icon } from '../../components/ui/Icon';
 import { hapticImpact } from '../../lib/telegram';
 
 type Props = {
@@ -15,7 +14,7 @@ type Props = {
 function Price({ app, isInCart, discountPerItemKopecks }: Omit<Props, 'onToggleCart'>) {
   const { discountKopecks, totalKopecks } = priceItem(app.priceKopecks, isInCart ? discountPerItemKopecks : 0);
   if (discountKopecks === 0) {
-    return <span className="tabular text-label-lg font-bold text-secondary">{formatRub(app.priceKopecks)}</span>;
+    return <span className="tabular text-label-md font-bold text-on-surface">{formatRub(app.priceKopecks)}</span>;
   }
   return (
     <span className="flex flex-col items-end leading-tight">
@@ -28,7 +27,7 @@ function Price({ app, isInCart, discountPerItemKopecks }: Omit<Props, 'onToggleC
 export function AppRow({ app, isInCart, discountPerItemKopecks, onToggleCart }: Props) {
   const cartLabel = isInCart ? `Убрать ${app.name} из корзины` : `Добавить ${app.name} в корзину`;
   return (
-    <div className="flex items-center gap-2 rounded-xl bg-surface-container p-3.5 pr-2.5 transition-colors hover:bg-surface-container-high">
+    <div className="flex items-center gap-2 rounded-2xl bg-surface-container p-3 transition-colors hover:bg-surface-container-high">
       <Link
         to={`/apps/${encodeURIComponent(app.id)}`}
         onClick={() => hapticImpact('light')}
@@ -41,19 +40,21 @@ export function AppRow({ app, isInCart, discountPerItemKopecks, onToggleCart }: 
             <span className="truncate text-body-sm text-on-surface-variant">{app.subtitle}</span>
           </div>
         </div>
-        <Price app={app} isInCart={isInCart} discountPerItemKopecks={discountPerItemKopecks} />
       </Link>
-      <button
-        type="button"
-        aria-label={cartLabel}
-        aria-pressed={isInCart}
-        onClick={() => onToggleCart(app)}
-        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all active:scale-90 ${
-          isInCart ? 'bg-primary-container text-on-primary' : 'bg-surface-container-high text-primary hover:bg-surface-bright'
-        }`}
-      >
-        <Icon name={isInCart ? 'check' : 'add_shopping_cart'} className="text-[22px]" />
-      </button>
+      <div className="flex shrink-0 flex-col items-end gap-1">
+        <Price app={app} isInCart={isInCart} discountPerItemKopecks={discountPerItemKopecks} />
+        <button
+          type="button"
+          aria-label={cartLabel}
+          aria-pressed={isInCart}
+          onClick={() => onToggleCart(app)}
+          className={`flex min-h-11 shrink-0 items-center justify-center rounded-full px-3 text-label-md transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary ${
+            isInCart ? 'bg-primary-container text-on-primary' : 'bg-surface-container-high text-primary hover:bg-surface-bright'
+          }`}
+        >
+          {isInCart ? 'В корзине' : 'В корзину'}
+        </button>
+      </div>
     </div>
   );
 }

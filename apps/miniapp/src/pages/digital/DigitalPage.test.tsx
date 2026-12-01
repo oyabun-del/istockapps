@@ -5,6 +5,18 @@ import { api } from '../../lib/api';
 import { makeOrder, renderWithProviders } from '../../test/render';
 import { DigitalPage } from './DigitalPage';
 
+it('keeps PlayStation and Roblox in distinct storefront sections', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [
+    { id: 'roblox_ru', name: 'Roblox (RU)' },
+    { id: 'playstation_tr', name: 'PlayStation (TR)' },
+  ] });
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'XTR', kopecksPerStar: 100 }]);
+  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
+  await userEvent.click(await screen.findByRole('button', { name: 'PlayStation' }));
+  expect(screen.getByRole('option', { name: 'PlayStation (TR)' })).toBeInTheDocument();
+  expect(screen.queryByRole('option', { name: 'Roblox (RU)' })).not.toBeInTheDocument();
+});
+
 it('shows a server quote before creating a gift-card invoice', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [{ id: 'pubg_mobile', name: 'PUBG Mobile' }] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 10_000 }]);

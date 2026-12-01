@@ -38,6 +38,7 @@ async function main(): Promise<void> {
       partnerAdmin: container.partnerAdmin,
       broadcasts: container.broadcasts,
       shopAdmin: container.shopAdmin,
+      markup: container.markup,
       salesStats: container.salesStats,
       instruction: telegram.instruction,
       orders: container.appDeps.orders,

@@ -21,6 +21,8 @@ import {
 import { BOT_TEXT } from './texts.js';
 import { createInstructionVideo, type InstructionVideo } from './instruction-video.js';
 import type { OrderService } from '../services/order-service.js';
+import type { CategoryMarkup } from '../services/category-markup.js';
+import { registerMarkupHandlers } from './markup-handlers.js';
 
 const ORDER_PAYLOAD = /^\d+$/;
 const MENU_BUTTON_TEXT = 'Магазин';
@@ -40,6 +42,7 @@ const ADMIN_COMMANDS = [
   { command: 'balance', description: 'Баланс Install-IOS' },
   { command: 'sync', description: 'Обновить каталог' },
   { command: 'refundstars', description: 'Вернуть Stars по заказу' },
+  { command: 'markup', description: 'Наценки по категориям' },
 ];
 
 export interface BotDeps {
@@ -62,6 +65,7 @@ export interface BotDeps {
   instruction?: Pick<InstructionVideo, 'send'>;
   orders?: OrderService;
   starsSandbox?: boolean;
+  markup?: CategoryMarkup;
 }
 
 export function createBot(token: string, sandbox = false): Bot {
@@ -255,6 +259,7 @@ export function registerBotHandlers(bot: Bot, deps: BotDeps): void {
   bot.command('balance', (ctx) => handleAdminCommand(ctx, deps, (admin) => admin.balanceText()));
   bot.command('sync', (ctx) => handleAdminCommand(ctx, deps, (admin) => admin.syncText()));
   registerShopAdminHandlers(bot, deps);
+  if (deps.markup) registerMarkupHandlers(bot, { ...deps, markup: deps.markup });
   registerBroadcastHandlers(bot, deps);
 
   bot.catch((error) => {

@@ -26,7 +26,7 @@ function setup() {
   const message = (id: number, text: string, replyTo?: number) => bot.handleUpdate({ update_id: ++updateId, message: {
     message_id: updateId, date: 1, chat: chat(id), from: user(id), text,
     ...(text === '/markup' && { entities: [{ type: 'bot_command' as const, offset: 0, length: 7 }] }),
-    ...(replyTo && { reply_to_message: { message_id: replyTo, date: 1, chat: chat(id) } }),
+    ...(replyTo && { reply_to_message: { message_id: replyTo, date: 1, chat: chat(id), reply_to_message: undefined } }),
   } });
   const callback = (id: number, data: string) => bot.handleUpdate({ update_id: ++updateId, callback_query: {
     id: String(updateId), from: user(id), chat_instance: 'chat', data,

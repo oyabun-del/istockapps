@@ -5,15 +5,16 @@ import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
 import { placeholderIcon } from '../providers/catalog/placeholder-icon.js';
 import type { FazerCards, FazerPurchase } from '../providers/fazercards.js';
+import type { CategoryMarkup, MarkupCategory } from './category-markup.js';
 
-const CATEGORIES: Record<string, string> = {
-  roblox_ru: 'Roblox (RU)',
-  roblox_us: 'Roblox (US)',
-  app_store_itunes_us: 'App Store & iTunes (US)',
-  playstation_us: 'PlayStation (US)',
-  playstation_tr: 'PlayStation (TR)',
-  pubg_mobile: 'PUBG Mobile',
-  pubg_battlegrounds_global: 'PUBG: BATTLEGROUNDS (Global)',
+const CATEGORIES: Record<string, readonly [name: string, markup: MarkupCategory]> = {
+  roblox_ru: ['Roblox (RU)', 'roblox'],
+  roblox_us: ['Roblox (US)', 'roblox'],
+  app_store_itunes_us: ['App Store & iTunes (US)', 'apple'],
+  playstation_us: ['PlayStation (US)', 'playstation'],
+  playstation_tr: ['PlayStation (TR)', 'playstation'],
+  pubg_mobile: ['PUBG Mobile', 'pubg_mobile'],
+  pubg_battlegrounds_global: ['PUBG: BATTLEGROUNDS (Global)', 'pubg_battlegrounds'],
 };
 const MAX_CACHE_ENTRIES = 128;
 const CACHE_MS = 60_000;
@@ -24,19 +25,20 @@ export class DigitalShop {
   constructor(
     private readonly api: Pick<FazerCards, 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
     private readonly rubPerDollar: number,
-    private readonly markupBps: number,
+    private readonly markup: number | Pick<CategoryMarkup, 'get'>,
     readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
     private readonly rateForStars?: FazerCards['starsRate'],
   ) {}
 
   categories() {
-    return this.kinds.includes('card') ? Object.entries(CATEGORIES).map(([id, name]) => ({ id, name })) : [];
+    return this.kinds.includes('card') ? Object.entries(CATEGORIES).map(([id, [name]]) => ({ id, name })) : [];
   }
 
   async cards(category: string): Promise<DigitalOfferDto[]> {
     this.requireKind('card');
-    if (!Object.hasOwn(CATEGORIES, category)) throw this.unavailable();
-    return this.cached(`card:${category}`, () => this.loadCards(category));
+    const [, markup] = this.cardCategory(category);
+    const offers = await this.cached(`card:${category}`, () => this.api.cards(category));
+    return this.priceCards(offers, await this.markupFor(markup));
   }
 
   async games() {
@@ -46,7 +48,8 @@ export class DigitalShop {
 
   async editions(appId: number) {
     this.requireKind('gift');
-    return this.cached(`game:${appId}`, () => this.loadEditions(appId));
+    const offers = await this.cached(`game:${appId}`, () => this.api.editions(appId));
+    return this.priceEditions(offers, await this.markupFor('steam_gift'));
   }
 
   async quote(purchase: FazerPurchase): Promise<OrderItem> {
@@ -55,15 +58,17 @@ export class DigitalShop {
     let priceKopecks: number;
     switch (purchase.kind) {
       case 'card': {
-        if (!Object.hasOwn(CATEGORIES, purchase.categoryId)) throw this.unavailable();
-        const offer = (await this.loadCards(purchase.categoryId)).find(({ id }) => id === purchase.cardId);
+        const [title, markup] = this.cardCategory(purchase.categoryId);
+        const offers = await this.api.cards(purchase.categoryId);
+        const offer = this.priceCards(offers, await this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
         if (!offer) throw this.unavailable();
-        name = `${CATEGORIES[purchase.categoryId]} · ${offer.name}`;
+        name = `${title} · ${offer.name}`;
         priceKopecks = offer.priceKopecks;
         break;
       }
       case 'gift': {
-        const edition = (await this.loadEditions(purchase.appId)).find(({ subId }) => subId === purchase.subId);
+        const offers = await this.api.editions(purchase.appId);
+        const edition = this.priceEditions(offers, await this.markupFor('steam_gift')).find(({ subId }) => subId === purchase.subId);
         const price = edition?.regions.find(({ region }) => region === purchase.region);
         if (!edition || !price) throw this.unavailable();
         name = `${edition.name} · Steam Gift (${purchase.region})`;
@@ -76,7 +81,7 @@ export class DigitalShop {
         }
         name = `Пополнение Steam · ${purchase.amount} ₽`;
         const cost = new Prisma.Decimal(purchase.amount).div(await this.api.rubRate());
-        priceKopecks = this.retailPrice(cost);
+        priceKopecks = this.retailPrice(cost, await this.markupFor('steam_topup'));
         break;
       }
       case 'stars': {
@@ -86,7 +91,9 @@ export class DigitalShop {
           throw new AppError('VALIDATION_ERROR', `Допустимое количество Stars — от ${terms.min_amount} до ${terms.max_amount}.`);
         }
         name = `Telegram Stars · ${purchase.quantity} ⭐`;
-        priceKopecks = this.retailPrice(new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity));
+        priceKopecks = this.retailPrice(
+          new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity), await this.markupFor('telegram_stars'),
+        );
         if (!this.sellable(priceKopecks)) throw this.unavailable();
         break;
       }
@@ -101,26 +108,34 @@ export class DigitalShop {
     };
   }
 
-  private async loadCards(category: string): Promise<DigitalOfferDto[]> {
-    const offers = await this.api.cards(category);
+  private cardCategory(id: string): readonly [string, MarkupCategory] {
+    if (!Object.hasOwn(CATEGORIES, id)) throw this.unavailable();
+    return CATEGORIES[id]!;
+  }
+
+  private async markupFor(category: MarkupCategory): Promise<number> {
+    return typeof this.markup === 'number' ? this.markup : (await this.markup.get(category)).bps;
+  }
+
+  private priceCards(offers: Awaited<ReturnType<FazerCards['cards']>>, markupBps: number): DigitalOfferDto[] {
     return offers.flatMap((card) => {
-      const priceKopecks = this.retailPrice(card.price_usd);
+      const priceKopecks = this.retailPrice(card.price_usd, markupBps);
       return this.sellable(priceKopecks) ? [{ id: card.card_id, name: card.name, priceKopecks }] : [];
     });
   }
 
-  private async loadEditions(appId: number) {
-    return (await this.api.editions(appId)).flatMap((offer) => {
+  private priceEditions(offers: Awaited<ReturnType<FazerCards['editions']>>, markupBps: number) {
+    return offers.flatMap((offer) => {
       const regions = offer.regions.flatMap(({ region, price }) => {
-        const priceKopecks = this.retailPrice(price);
+        const priceKopecks = this.retailPrice(price, markupBps);
         return this.sellable(priceKopecks) ? [{ region, priceKopecks }] : [];
       });
       return regions.length ? [{ subId: offer.sub_id, name: offer.name, regions }] : [];
     });
   }
 
-  private retailPrice(usd: string | Prisma.Decimal): number {
-    return new Prisma.Decimal(usd).mul(this.rubPerDollar).mul(10_000 + this.markupBps).div(100).ceil().toNumber();
+  private retailPrice(usd: string | Prisma.Decimal, markupBps: number): number {
+    return new Prisma.Decimal(usd).mul(this.rubPerDollar).mul(10_000 + markupBps).div(100).ceil().toNumber();
   }
 
   private sellable(price: number): boolean {

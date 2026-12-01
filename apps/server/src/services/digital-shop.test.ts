@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DigitalShop } from './digital-shop.js';
+import { CategoryMarkup } from './category-markup.js';
+import { MemorySettingRepository } from '../repositories/memory/settings-repositories.js';
 
 function setup() {
   const api = {
@@ -13,6 +15,29 @@ function setup() {
 }
 
 describe('digital shop quotes', () => {
+  it('updates prices immediately across regions, isolates categories, and distinguishes zero from reset', async () => {
+    const { api } = setup();
+    const markup = new CategoryMarkup(new MemorySettingRepository(), 1000);
+    const shop = new DigitalShop(api, 100, markup);
+    await expect(shop.cards('roblox_ru')).resolves.toMatchObject([{ priceKopecks: 11_000 }]);
+    await expect(markup.save('roblox', null, 0)).resolves.toBe(true);
+    await expect(shop.cards('roblox_ru')).resolves.toMatchObject([{ priceKopecks: 10_000 }]);
+    expect(api.cards).toHaveBeenCalledTimes(1);
+    await expect(shop.cards('roblox_us')).resolves.toMatchObject([{ priceKopecks: 10_000 }]);
+    await expect(shop.cards('pubg_mobile')).resolves.toMatchObject([{ priceKopecks: 11_000 }]);
+    const purchase = { kind: 'card', categoryId: 'roblox_ru', cardId: 'sku' } as const;
+    await expect(shop.quote(purchase)).resolves.toMatchObject({ priceKopecks: 10_000 });
+    const saved = await markup.get('roblox');
+    await expect(markup.save('roblox', saved.version, null)).resolves.toBe(true);
+    await expect(shop.quote(purchase)).resolves.toMatchObject({ priceKopecks: 11_000 });
+  });
+
+  it('rejects an old confirmation after another admin changes the same category', async () => {
+    const markup = new CategoryMarkup(new MemorySettingRepository(), 1000);
+    await expect(markup.save('steam_gift', null, 1250)).resolves.toBe(true);
+    await expect(markup.save('steam_gift', null, 2500)).resolves.toBe(false);
+    await expect(markup.get('steam_gift')).resolves.toMatchObject({ bps: 1250, inherited: false });
+  });
   it('uses the supplier price and server markup and rereads offers at checkout', async () => {
     const { api, shop } = setup();
     const input = { kind: 'card', categoryId: 'pubg_mobile', cardId: 'sku' } as const;

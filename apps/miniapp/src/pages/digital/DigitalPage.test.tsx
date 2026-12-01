@@ -1,7 +1,7 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
-import { api } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { makeOrder, renderWithProviders } from '../../test/render';
 import { DigitalPage } from './DigitalPage';
 
@@ -39,6 +39,30 @@ it('shows a server quote before creating a gift-card invoice', async () => {
     paymentMethod: 'SBP',
     expectedTotalKopecks: 10_000,
   });
+});
+
+it('refreshes a stale price and asks the buyer to approve the new total', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [{ id: 'roblox_ru', name: 'Roblox (RU)' }] });
+  vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'sku', name: '100 Robux', priceKopecks: 10_000 }]);
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalQuote')
+    .mockResolvedValueOnce({ name: 'Roblox · 100 Robux', priceKopecks: 10_000 })
+    .mockResolvedValueOnce({ name: 'Roblox · 100 Robux', priceKopecks: 12_500 });
+  const create = vi.spyOn(api, 'digitalOrder')
+    .mockRejectedValueOnce(new ApiError('PRICE_CHANGED', 'Цена обновилась', 409))
+    .mockResolvedValueOnce(makeOrder());
+  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
+  await userEvent.selectOptions(await screen.findByLabelText('Бренд и регион'), 'roblox_ru');
+  await screen.findByRole('option', { name: /100 Robux/ });
+  await userEvent.selectOptions(screen.getByLabelText('Номинал'), 'sku');
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  await userEvent.selectOptions(await screen.findByLabelText('Способ оплаты'), 'SBP');
+  await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
+  expect(await screen.findByText(/К оплате 125/)).toBeInTheDocument();
+  expect(create).toHaveBeenCalledTimes(1);
+  await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
+  expect(await screen.findByTestId('navigated')).toBeInTheDocument();
+  expect(create).toHaveBeenLastCalledWith(expect.objectContaining({ expectedTotalKopecks: 12_500 }));
 });
 
 it('quotes a Steam deposit for the entered login and separates the deposit from the total', async () => {

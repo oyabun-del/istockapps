@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { DigitalShop } from './digital-shop.js';
-import { CategoryMarkup } from './category-markup.js';
+import { CategoryMarkup, parseMarkupPercent } from './category-markup.js';
 import { MemorySettingRepository } from '../repositories/memory/settings-repositories.js';
 
 function setup() {
@@ -37,6 +37,29 @@ describe('digital shop quotes', () => {
     await expect(markup.save('steam_gift', null, 1250)).resolves.toBe(true);
     await expect(markup.save('steam_gift', null, 2500)).resolves.toBe(false);
     await expect(markup.get('steam_gift')).resolves.toMatchObject({ bps: 1250, inherited: false });
+  });
+
+  it('uses independent rates for Steam top-ups, Steam gifts and Telegram Stars', async () => {
+    const { api } = setup();
+    const markup = new CategoryMarkup(new MemorySettingRepository(), 1000);
+    await markup.save('steam_topup', null, 2500);
+    await markup.save('steam_gift', null, 5000);
+    await markup.save('telegram_stars', null, 7500);
+    const shop = new DigitalShop(api, 100, markup, ['topup', 'gift', 'stars'], async () => ({
+      price_per_star: '0.02', min_amount: 50, max_amount: 100_000,
+    }));
+    await expect(shop.quote({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' }))
+      .resolves.toMatchObject({ priceKopecks: 12_500 });
+    await expect(shop.editions(42)).resolves.toMatchObject([{ regions: [{ priceKopecks: 30_000 }] }]);
+    await expect(shop.quote({ kind: 'stars', username: '@receiver', quantity: 50 }))
+      .resolves.toMatchObject({ priceKopecks: 17_500 });
+  });
+
+  it.each([
+    ['0%', 0], ['12,5', 1250], ['12.05%', 1205], ['100', 10_000],
+    ['100.01', null], ['-1', null], ['0.001', null], ['2e1', null],
+  ])('parses markup %j as %j basis points', (text, bps) => {
+    expect(parseMarkupPercent(text)).toBe(bps);
   });
   it('uses the supplier price and server markup and rereads offers at checkout', async () => {
     const { api, shop } = setup();

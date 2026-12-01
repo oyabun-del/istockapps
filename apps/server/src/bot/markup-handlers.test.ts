@@ -62,3 +62,17 @@ it('keeps content and edit actions private to configured admins', async () => {
   expect(app.lastReply()).toBeUndefined();
   await expect(app.service.get('roblox')).resolves.toMatchObject({ inherited: true });
 });
+
+it('ignores unrelated messages, rejects invalid percentages and supports cancelling', async () => {
+  const app = setup();
+  await app.callback(7, 'markup:edit:roblox');
+  await app.message(7, '42');
+  expect(app.lastReply().text).toContain('текущая наценка');
+  await app.message(7, '123', 101);
+  expect(app.lastReply().text).toContain('Введите число от 0 до 100');
+  await app.message(7, '0', 101);
+  const cancel = app.lastReply().reply_markup.inline_keyboard[0][1].callback_data;
+  await app.callback(7, cancel);
+  expect(app.lastReply().text).toBe('Изменение отменено.');
+  await expect(app.service.get('roblox')).resolves.toMatchObject({ inherited: true });
+});

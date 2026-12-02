@@ -37,6 +37,27 @@ describe('parseEnv', () => {
     expect(() => parseEnv({ ...BASE, BROADCAST_RATE_PER_SEC: '0' })).toThrow(/BROADCAST_RATE_PER_SEC/);
   });
 
+  it('parses FazerCards markups with a default rate and optional category overrides', () => {
+    expect(parseEnv(BASE)).toMatchObject({
+      FAZERCARDS_MARKUP_BPS: 0,
+      FAZERCARDS_CATEGORY_MARKUP_BPS: {},
+    });
+    expect(parseEnv({
+      ...BASE,
+      FAZERCARDS_MARKUP_BPS: '1000',
+      FAZERCARDS_CATEGORY_MARKUP_BPS: '{"steam_topup":1250,"roblox":0,"telegram_stars":10000}',
+    })).toMatchObject({
+      FAZERCARDS_MARKUP_BPS: 1000,
+      FAZERCARDS_CATEGORY_MARKUP_BPS: { steam_topup: 1250, roblox: 0, telegram_stars: 10_000 },
+    });
+  });
+
+  it.each(['{oops', '[]', 'null', '{"unsupported":100}', '{"apple":-1}', '{"apple":10001}',
+    '{"apple":1.5}', '{"apple":"100"}', '{"apple":null}',
+  ])('rejects invalid FazerCards category markup %s', (value) => {
+    expect(() => parseEnv({ ...BASE, FAZERCARDS_CATEGORY_MARKUP_BPS: value })).toThrow(/FAZERCARDS_CATEGORY_MARKUP_BPS/);
+  });
+
   it('counts stats days in Moscow and sends the daily report at 23:55 by default', () => {
     const env = parseEnv(BASE);
 

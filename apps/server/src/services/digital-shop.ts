@@ -22,7 +22,7 @@ export class DigitalShop {
   constructor(
     private readonly api: Pick<FazerCards, 'cardCategories' | 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
     private readonly rubPerDollar: number,
-    private readonly markup: number | Pick<CategoryMarkup, 'get'>,
+    private readonly markup: number | CategoryMarkup,
     readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
     private readonly rateForStars?: FazerCards['starsRate'],
     private readonly logger: Logger = silentLogger,
@@ -39,7 +39,7 @@ export class DigitalShop {
     this.requireKind('card');
     const { markup } = await this.cardCategory(category);
     const offers = await this.cached(`card:${category}`, () => this.api.cards(category));
-    return this.priceCards(offers, await this.markupFor(markup));
+    return this.priceCards(offers, this.markupFor(markup));
   }
 
   async games() {
@@ -50,7 +50,7 @@ export class DigitalShop {
   async editions(appId: number) {
     this.requireKind('gift');
     const offers = await this.cached(`game:${appId}`, () => this.api.editions(appId));
-    return this.priceEditions(offers, await this.markupFor('steam_gift'));
+    return this.priceEditions(offers, this.markupFor('steam_gift'));
   }
 
   async starsLimits(): Promise<DigitalStarsLimitsDto> {
@@ -71,7 +71,7 @@ export class DigitalShop {
       case 'card': {
         const { name: title, markup } = await this.cardCategory(purchase.categoryId);
         const offers = await this.api.cards(purchase.categoryId);
-        const offer = this.priceCards(offers, await this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
+        const offer = this.priceCards(offers, this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
         if (!offer) throw this.unavailable();
         name = `${title} · ${offer.name}`;
         priceKopecks = offer.priceKopecks;
@@ -79,7 +79,7 @@ export class DigitalShop {
       }
       case 'gift': {
         const offers = await this.api.editions(purchase.appId);
-        const edition = this.priceEditions(offers, await this.markupFor('steam_gift')).find(({ subId }) => subId === purchase.subId);
+        const edition = this.priceEditions(offers, this.markupFor('steam_gift')).find(({ subId }) => subId === purchase.subId);
         const price = edition?.regions.find(({ region }) => region === purchase.region);
         if (!edition || !price) throw this.unavailable();
         name = `${edition.name} · Steam Gift (${purchase.region})`;
@@ -92,7 +92,7 @@ export class DigitalShop {
         }
         name = `Пополнение Steam · ${purchase.amount} ₽`;
         const cost = new Prisma.Decimal(purchase.amount).div(await this.api.rubRate());
-        priceKopecks = this.retailPrice(cost, await this.markupFor('steam_topup'));
+        priceKopecks = this.retailPrice(cost, this.markupFor('steam_topup'));
         if (exceedsOrderLimit(priceKopecks)) {
           throw new AppError('ORDER_AMOUNT_TOO_LARGE',
             `С учётом комиссии к оплате ${formatRub(priceKopecks)}. Лимит заказа — ${formatRub(MAX_ORDER_TOTAL_KOPECKS)}. Уменьшите сумму зачисления.`);
@@ -106,7 +106,7 @@ export class DigitalShop {
         }
         name = `Telegram Stars · ${purchase.quantity} ⭐`;
         priceKopecks = this.retailPrice(
-          new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity), await this.markupFor('telegram_stars'),
+          new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity), this.markupFor('telegram_stars'),
         );
         if (!this.sellable(priceKopecks)) throw this.unavailable();
         break;
@@ -144,8 +144,8 @@ export class DigitalShop {
     return category;
   }
 
-  private async markupFor(category: MarkupCategory): Promise<number> {
-    return typeof this.markup === 'number' ? this.markup : (await this.markup.get(category)).bps;
+  private markupFor(category: MarkupCategory): number {
+    return typeof this.markup === 'number' ? this.markup : this.markup.byCategory[category] ?? this.markup.defaultBps;
   }
 
   private priceCards(offers: Awaited<ReturnType<FazerCards['cards']>>, markupBps: number): DigitalOfferDto[] {

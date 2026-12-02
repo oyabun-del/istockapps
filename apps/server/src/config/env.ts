@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { APP_CATEGORY_IDS } from '../providers/catalog/app-categories.js';
+import { MARKUP_CATEGORIES } from '../services/category-markup.js';
 
 const TELEGRAM_ID = /^-?\d+$/;
 
@@ -63,6 +64,19 @@ const categoriesSchema = z
     }
   })
   .pipe(z.record(z.string().min(1), z.enum(APP_CATEGORY_IDS)));
+
+const markupBpsSchema = z.number().int().min(0).max(10_000);
+const categoryMarkupSchema = z
+  .string()
+  .transform((raw, ctx) => {
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'Expected a JSON object like {"roblox":1000}' });
+      return z.NEVER;
+    }
+  })
+  .pipe(z.partialRecord(z.enum(MARKUP_CATEGORIES), markupBpsSchema));
 
 /** IANA zone such as Europe/Moscow; checked against the runtime's time zone data. */
 const timeZoneSchema = z
@@ -159,7 +173,8 @@ const envSchema = z
     INSTALLIOS_API_KEY: z.string().trim().min(16, 'INSTALLIOS_API_KEY looks too short').optional(),
     FAZERCARDS_API_KEY: z.string().trim().min(1).optional(),
     FAZERCARDS_RETAIL_RUB_PER_USD: z.coerce.number().positive().max(1000).optional(),
-    FAZERCARDS_MARKUP_BPS: z.coerce.number().int().min(0).max(10_000).default(0),
+    FAZERCARDS_MARKUP_BPS: z.coerce.number().pipe(markupBpsSchema).default(0),
+    FAZERCARDS_CATEGORY_MARKUP_BPS: categoryMarkupSchema.default({}),
     FAZERCARDS_PRODUCTS: z.string().default('card')
       .transform((value) => [...new Set(value.split(',').map((kind) => kind.trim()))])
       .pipe(z.array(z.enum(['card', 'topup', 'gift', 'stars'])).min(1)),

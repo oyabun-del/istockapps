@@ -221,6 +221,7 @@ describe('Bot API adapters', () => {
       { type: 'chat', chat_id: 222 },
     ]);
     expect(JSON.stringify(scoped[0]?.[0])).toContain('broadcast');
+    expect(scoped[0]?.[0]).not.toContainEqual(expect.objectContaining({ command: 'markup' }));
     expect(JSON.stringify(setMyCommands.mock.calls.at(-1)?.[0])).not.toContain('broadcast');
     expect(warn).toHaveBeenCalledWith(expect.objectContaining({ adminId: 222 }), expect.any(String));
   });

@@ -31,7 +31,6 @@ import { DailyReportScheduler } from './services/daily-report-scheduler.js';
 import { DeliveryService } from './services/delivery-service.js';
 import { DigitalFulfillment } from './services/digital-fulfillment.js';
 import { DigitalShop } from './services/digital-shop.js';
-import { CategoryMarkup } from './services/category-markup.js';
 import { NotificationService } from './services/notification-service.js';
 import { OrderService } from './services/order-service.js';
 import { PartnerAdminService } from './services/partner-admin-service.js';
@@ -52,7 +51,6 @@ export interface Container {
   broadcasts: BroadcastService;
   /** /payments and /promo in the bot. */
   shopAdmin: ShopAdminService;
-  markup: CategoryMarkup;
   /** /stats in the bot. */
   salesStats: SalesStatsService;
   /** Background jobs: start after the server listens, stop (and let the current step finish) on shutdown. */
@@ -129,7 +127,6 @@ function createPayments(env: Env, logger: Logger): Payments {
 export function createContainer(env: Env, telegram: TelegramAdapters, logger: Logger): Container {
   const db = new PrismaClient();
   const repos = createPrismaRepositories(db);
-  const markup = new CategoryMarkup(repos.settings, env.FAZERCARDS_MARKUP_BPS);
   const { catalog, delivery, installiosCatalog, partnerAdmin } = createSupply(env, logger);
   const { payments, webhooks, mockPayments } = createPayments(env, logger);
   const telegramApi = telegram.api;
@@ -145,8 +142,10 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   });
   const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
   const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
-    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, markup,
-      env.FAZERCARDS_PRODUCTS, () => fazer.starsRate(), logger)
+    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, {
+      defaultBps: env.FAZERCARDS_MARKUP_BPS,
+      byCategory: env.FAZERCARDS_CATEGORY_MARKUP_BPS,
+    }, env.FAZERCARDS_PRODUCTS, () => fazer.starsRate(), logger)
     : undefined;
   const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
     logger.warn({ orderId: id }, 'FazerCards order requires manual review');
@@ -275,5 +274,5 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     },
   };
 
-  return { db, repos, appDeps, subscription, partnerAdmin, broadcasts, shopAdmin, markup, salesStats, background };
+  return { db, repos, appDeps, subscription, partnerAdmin, broadcasts, shopAdmin, salesStats, background };
 }

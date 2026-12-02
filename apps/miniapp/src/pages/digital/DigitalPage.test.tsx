@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import type { DigitalCardCategoryDto } from '@istock/shared';
 import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
+import steamLogo from '../../assets/storefront/steam.svg';
 import { ApiError, api } from '../../lib/api';
 import { makeOrder, renderWithProviders } from '../../test/render';
 import { DigitalPage } from './DigitalPage';
@@ -170,21 +171,33 @@ it('quotes a Steam deposit for the entered login and separates the deposit from 
   expect(quote).toHaveBeenCalledWith({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' });
 });
 
-it('quotes an edition only for a region returned by the supplier and shows its recipient', async () => {
+it('finds a Steam gift, quotes an edition for the chosen region, and clears the quote when the region changes', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card', 'gift'], categories: [] });
   vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
-  vi.spyOn(api, 'digitalGames').mockResolvedValue([{ appid: 42, name: 'Test game' }]);
-  vi.spyOn(api, 'digitalEditions').mockResolvedValue([{ subId: 17, name: 'Standard', regions: [{ region: 'KZ', priceKopecks: 10_000 }] }]);
+  const games = vi.spyOn(api, 'digitalGames').mockResolvedValue([{ appid: 42, name: 'Test game' }]);
+  vi.spyOn(api, 'digitalEditions').mockResolvedValue([
+    { subId: 17, name: 'Standard', regions: [{ region: 'KZ', priceKopecks: 10_000 }] },
+    { subId: 18, name: 'Deluxe', regions: [{ region: 'US', priceKopecks: 20_000 }] },
+  ]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Test game · Steam Gift (KZ)', priceKopecks: 10_000 });
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
 
   await userEvent.click(await screen.findByRole('link', { name: 'Игры Steam' }));
-  await screen.findByRole('option', { name: 'Test game' });
-  await userEvent.selectOptions(screen.getByLabelText('Игра'), '42');
-  await screen.findByRole('option', { name: 'Standard' });
-  await userEvent.selectOptions(screen.getByLabelText('Издание'), '17');
-  expect(screen.queryByRole('option', { name: /^RU/ })).not.toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText('Регион аккаунта Steam'), 'KZ');
+  const search = await screen.findByRole('searchbox', { name: 'Поиск игры' });
+  expect(games).not.toHaveBeenCalled();
+  await userEvent.type(search, 'test');
+  const game = await screen.findByRole('button', { name: 'Test game' });
+  expect(games).toHaveBeenLastCalledWith('test');
+  expect(game.querySelector('img')).toHaveAttribute('src', steamLogo);
+  await userEvent.click(game);
+  const region = await screen.findByRole('combobox', { name: 'Регион аккаунта получателя' });
+  expect(screen.queryByRole('combobox', { name: 'Издание' })).not.toBeInTheDocument();
+  expect(within(region).queryByRole('option', { name: 'Россия' })).not.toBeInTheDocument();
+  await userEvent.selectOptions(region, 'KZ');
+  const edition = screen.getByRole('combobox', { name: 'Издание' });
+  expect(within(edition).getByRole('option', { name: /Standard.*100/ })).toBeInTheDocument();
+  expect(within(edition).queryByRole('option', { name: /Deluxe/ })).not.toBeInTheDocument();
+  await userEvent.selectOptions(edition, '17');
   const invite = screen.getByLabelText('Ссылка-приглашение получателя');
   await userEvent.type(invite, 'https://steamcommunity.com/id/buyer');
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
@@ -196,6 +209,31 @@ it('quotes an edition only for a region returned by the supplier and shows its r
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
   expect(await screen.findByText('Получатель: https://s.team/p/a/b')).toBeInTheDocument();
   expect(quote).toHaveBeenCalledWith({ kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' });
+
+  await userEvent.selectOptions(region, 'US');
+  expect(screen.queryByRole('region', { name: 'Итого' })).not.toBeInTheDocument();
+  expect(edition).toHaveValue('0');
+  expect(within(edition).getByRole('option', { name: /Deluxe.*200/ })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Проверить цену' })).toBeDisabled();
+  await userEvent.selectOptions(edition, '18');
+  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(quote).toHaveBeenLastCalledWith({ kind: 'gift', appId: 42, subId: 18, region: 'US', inviteUrl: 'https://s.team/p/a/b' });
+});
+
+it('distinguishes a Steam catalog error from an empty search and lets the buyer retry', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['gift'], categories: [] });
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([]);
+  vi.spyOn(api, 'digitalGames')
+    .mockRejectedValueOnce(new ApiError('CATALOG_PROVIDER_ERROR', 'Каталог временно недоступен', 502))
+    .mockResolvedValueOnce([]);
+  renderWithProviders(<DigitalPage />, { route: '/digital?service=steam-gift', path: '/digital' });
+
+  const search = await screen.findByRole('searchbox', { name: 'Поиск игры' });
+  await userEvent.type(search, 'unknown');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Каталог временно недоступен');
+  await userEvent.click(screen.getByRole('button', { name: 'Повторить' }));
+  expect(await screen.findByText('Игры не найдены.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
 it('shows delivered Stars separately from the CisPay total in rubles', async () => {

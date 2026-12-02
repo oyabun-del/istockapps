@@ -64,9 +64,18 @@ describe('FazerCards', () => {
       .mockResolvedValueOnce(Response.json({ ok: true, can_refill: false }));
     const api = new FazerCards('test-key', fetcher);
     await expect(api.games()).resolves.toEqual([{ appid: 42, name: 'Game' }]);
+    expect(fetcher).toHaveBeenNthCalledWith(1, 'https://api.fzr.cards/api/v2/steam-gifts/games',
+      expect.objectContaining({ method: 'GET' }));
     await expect(api.editions(42)).resolves.toMatchObject([{ sub_id: 17, regions: [{ region: 'RU' }] }]);
     await expect(api.rubRate()).resolves.toBe(100);
     await expect(api.canRefill('buyer')).resolves.toBe(false);
+  });
+
+  it('rejects a truncated Steam catalog instead of treating it as complete', async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({
+      ok: true, games: [{ appid: 42, name: 'Game' }], meta: { total: 101, returned: 1, truncated: true },
+    }));
+    await expect(new FazerCards('test-key', fetcher).games()).rejects.toThrow('Incomplete FazerCards Steam catalog');
   });
 
   it('extracts activation codes from the documented cards field', async () => {

@@ -183,7 +183,9 @@ describe('digital checkout through HTTP', () => {
     ]);
     starsRate.mockReset().mockResolvedValue({ price_per_star: '0.02', min_amount: 50, max_amount: 125_000 });
     const shop = new DigitalShop({
-      cardCategories, cards, games: vi.fn(), canRefill: vi.fn().mockResolvedValue(true), rubRate: vi.fn().mockResolvedValue(100),
+      cardCategories, cards, games: vi.fn().mockResolvedValue([
+        { appid: 42, name: 'Test game' }, { appid: 43, name: 'Another game' },
+      ]), canRefill: vi.fn().mockResolvedValue(true), rubRate: vi.fn().mockResolvedValue(100),
       editions: vi.fn().mockResolvedValue([{ sub_id: 17, name: 'Standard', regions: [{ region: 'KZ', price: '1' }] }]),
     },
       100, 0, ['card', 'topup', 'gift', 'stars'], starsRate);
@@ -191,6 +193,16 @@ describe('digital checkout through HTTP', () => {
       shop,
       readCodes: vi.fn().mockResolvedValue(['PRIVATE-CODE']),
     } }));
+  });
+
+  it('searches Steam gifts by title and rejects invalid search queries', async () => {
+    const headers = authHeader();
+    const games = await app.inject({ method: 'GET', url: '/api/digital/games?q=TEST%20GAME', headers });
+    expect(games.json()).toEqual({ success: true, data: [{ appid: 42, name: 'Test game' }], error: null });
+    const empty = await app.inject({ method: 'GET', url: '/api/digital/games?q=%20', headers });
+    expect(empty.json()).toEqual({ success: true, data: [], error: null });
+    const invalid = await app.inject({ method: 'GET', url: `/api/digital/games?q=${'x'.repeat(121)}`, headers });
+    expect(invalid.json()).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
   });
 
   it('exposes Stars quantity limits without using cached limits to approve the quote', async () => {

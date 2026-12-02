@@ -13,6 +13,77 @@ function setup() {
   return { api, shop: new DigitalShop(api, 100, 1000) };
 }
 
+describe('Steam gift catalog search', () => {
+  it('finds titles beyond the first 100 and matches case and surrounding whitespace', async () => {
+    const { api, shop } = setup();
+    const wanted = { appid: 101, name: 'The Ёлка Game' };
+    api.games.mockResolvedValue([
+      ...Array.from({ length: 100 }, (_, index) => ({ appid: index + 1, name: `Game ${index + 1}` })),
+      wanted,
+    ]);
+
+    await expect(shop.games('  елка  ')).resolves.toEqual([wanted]);
+    await expect(shop.games('missing')).resolves.toEqual([]);
+    await expect(shop.games()).resolves.toHaveLength(100);
+    expect(api.games).toHaveBeenCalledTimes(1);
+  });
+
+  it('limits broad results and puts exact and prefix matches first', async () => {
+    const { api, shop } = setup();
+    api.games.mockResolvedValue([
+      ...Array.from({ length: 40 }, (_, index) => ({ appid: index + 1, name: `Other Game ${index + 1}` })),
+      { appid: 41, name: 'Game sequel' }, { appid: 42, name: 'Game' },
+    ]);
+
+    const results = await shop.games('game');
+    expect(results).toHaveLength(30);
+    expect(results.slice(0, 2).map(({ appid }) => appid)).toEqual([42, 41]);
+  });
+
+  it('shares in-flight requests and serves the last catalog after an unsuccessful refresh', async () => {
+    const { api, shop } = setup();
+    const first = { appid: 42, name: 'Test game' };
+    const updated = { appid: 43, name: 'Updated game' };
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    api.games.mockResolvedValueOnce([first]).mockRejectedValueOnce(new Error('Supplier unavailable'))
+      .mockResolvedValueOnce([updated]);
+    try {
+      await expect(Promise.all([shop.games('test'), shop.games('game')])).resolves.toEqual([[first], [first]]);
+      now.mockReturnValue(60_001);
+      await expect(shop.games('test')).resolves.toEqual([first]);
+      expect(api.games).toHaveBeenCalledTimes(1);
+
+      now.mockReturnValue(30 * 60_000);
+      await expect(Promise.all([shop.games('test'), shop.games('game')])).resolves.toEqual([[first], [first]]);
+      now.mockReturnValue(31 * 60_000);
+      await expect(shop.games('test')).resolves.toEqual([first]);
+      expect(api.games).toHaveBeenCalledTimes(2);
+
+      now.mockReturnValue(34 * 60_000);
+      await expect(shop.games('game')).resolves.toEqual([updated]);
+      expect(api.games).toHaveBeenCalledTimes(3);
+    } finally {
+      now.mockRestore();
+    }
+  });
+
+  it('reports a cold catalog failure and delays further supplier calls', async () => {
+    const { api, shop } = setup();
+    api.games.mockRejectedValueOnce(new Error('Supplier unavailable'));
+    const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      await expect(shop.games('game')).rejects.toThrow('Supplier unavailable');
+      now.mockReturnValue(60_001);
+      await expect(shop.games('test')).rejects.toThrow('Supplier unavailable');
+      expect(api.games).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(4 * 60_000);
+      await expect(shop.games('test')).resolves.toEqual([{ appid: 42, name: 'Test game' }]);
+    } finally {
+      now.mockRestore();
+    }
+  });
+});
+
 describe('digital shop quotes', () => {
   it('discovers regional Apple and PlayStation cards and uses their platform markups', async () => {
     const { api } = setup();

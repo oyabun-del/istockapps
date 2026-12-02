@@ -1,0 +1,190 @@
+.digital-service {
+  --checkout-accent: #a8c6ff;
+  --checkout-border: #343c4d;
+  --service-color: #304f88;
+  --service-art: #9ebdff;
+}
+
+.digital-service[data-service^='steam-'] {
+  --service-color: #214382;
+  --service-art: #8eb6ff;
+}
+
+.digital-service[data-service='telegram-stars'] {
+  --service-color: #165773;
+  --service-art: #7fdaff;
+}
+
+.digital-service[data-service='playstation'] {
+  --service-color: #273f9b;
+  --service-art: #a5b7ff;
+}
+
+.digital-service[data-service='roblox'] {
+  --service-color: #653855;
+  --service-art: #f3add6;
+}
+
+.digital-service[data-service='pubg'] {
+  --service-color: #685028;
+  --service-art: #f2d594;
+}
+
+.digital-service-heading {
+  @apply relative isolate flex min-h-24 items-center gap-3.5 overflow-hidden rounded-2xl border px-4 py-4;
+  border-color: var(--checkout-border);
+  background: linear-gradient(110deg, #1a2030 20%, var(--service-color));
+}
+
+.digital-service-heading::before {
+  @apply pointer-events-none absolute -right-7 -top-20 size-56 rounded-full;
+  content: '';
+  border: 1px solid #ffffff25;
+  box-shadow: 0 0 0 24px #ffffff0a, 0 0 0 49px #ffffff07;
+}
+
+.digital-service-icon {
+  @apply relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/15 bg-slate-950/45 p-2;
+  color: var(--service-art);
+}
+
+.digital-service-icon img {
+  @apply size-full object-contain;
+}
+
+.digital-service:is([data-service^='steam-'], [data-service='playstation']) .digital-service-icon img {
+  @apply object-cover object-left;
+}
+
+.digital-service-icon .material-symbols-outlined {
+  font-size: 30px;
+}
+
+.digital-panel {
+  @apply rounded-2xl border bg-surface-container-low p-4;
+  border-color: var(--checkout-border);
+}
+
+.digital-panel.digital-help-panel {
+  @apply py-0;
+}
+
+.digital-scroll-target,
+.digital-checkout :is(input, select) {
+  scroll-margin-block: calc(4rem + var(--tg-content-safe-area-inset-top, env(safe-area-inset-top, 0px))) 6rem;
+}
+
+.digital-service :focus-visible,
+.digital-service .peer:focus-visible + :is(.digital-offer, .digital-choice) {
+  outline: 2px solid var(--checkout-accent);
+  outline-offset: 2px;
+}
+
+.digital-service .digital-scroll-target:focus {
+  outline: none;
+}
+
+button.digital-back {
+  color: #a8c6ff;
+}
+
+.digital-help summary {
+  @apply flex min-h-11 cursor-pointer list-none items-center gap-2 text-label-lg;
+  color: var(--checkout-accent);
+}
+
+.digital-help summary::-webkit-details-marker {
+  display: none;
+}
+
+.digital-help[open] summary .material-symbols-outlined:last-child {
+  transform: rotate(180deg);
+}
+
+.digital-offer-grid {
+  @apply grid grid-cols-2 gap-2.5;
+}
+
+@media (min-width: 520px) {
+  .digital-offer-grid {
+    @apply grid-cols-3;
+  }
+}
+
+.digital-offer {
+  @apply flex h-full min-h-32 cursor-pointer flex-col items-start gap-1.5 rounded-2xl border bg-surface-container-low p-3 motion-safe:transition-colors;
+  border-color: var(--checkout-border);
+}
+
+.digital-offer-art {
+  @apply relative isolate mb-1 grid size-10 shrink-0 place-items-center overflow-hidden rounded-lg;
+  color: var(--service-art);
+  background: linear-gradient(145deg, var(--service-color), #171e2b);
+}
+
+.digital-offer-art::before {
+  @apply absolute -right-1.5 -top-2 size-8 rounded-full border border-white/15;
+  content: '';
+}
+
+.digital-choice {
+  @apply rounded-xl border bg-surface-container-lowest text-on-surface motion-safe:transition-colors;
+  border-color: var(--checkout-border);
+}
+
+.digital-amount-preset {
+  flex: 1 0 26%;
+}
+
+@media (min-width: 375px) {
+  .digital-amount-preset {
+    flex-basis: 0;
+  }
+}
+
+.digital-choice:hover,
+.digital-offer:hover {
+  border-color: #67728b;
+}
+
+.digital-choice[aria-current='page'],
+.digital-choice[aria-pressed='true'],
+.peer:checked + :is(.digital-offer, .digital-choice) {
+  border-color: var(--checkout-accent);
+  background: #222f4b;
+}
+
+.digital-choice-check {
+  @apply invisible;
+  color: var(--checkout-accent);
+}
+
+.peer:checked + .digital-offer .digital-choice-check {
+  @apply visible;
+}
+
+.digital-price-panel {
+  @apply rounded-xl border px-3 py-3;
+  border-color: #3d527c;
+  background: #202b42;
+}
+
+.digital-service .digital-checkout-button {
+  @apply rounded-xl bg-[#2958ce] text-white shadow-none enabled:hover:bg-[#3162dc];
+}
+
+.digital-checkout-action {
+  @apply z-10 -mx-margin mt-1 bg-surface px-margin pt-2;
+  padding-bottom: max(0.75rem, var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)));
+}
+
+@media (max-width: 639px) and (min-height: 501px) {
+  .digital-checkout-action[data-sticky='true'] {
+    position: sticky;
+    bottom: 0;
+  }
+
+  .digital-checkout:has(input:focus:not([type='radio'], [type='checkbox'])) .digital-checkout-action {
+    position: static;
+  }
+}

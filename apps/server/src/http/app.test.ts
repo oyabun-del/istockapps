@@ -164,17 +164,32 @@ describe('catalog', () => {
 describe('digital checkout through HTTP', () => {
   const purchase = { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' };
   const cards = vi.fn().mockResolvedValue([{ card_id: 'uc60', name: '60 UC', price_usd: '1' }]);
+  const starsRate = vi.fn();
 
   beforeEach(async () => {
     await app.close();
     const cardCategories = vi.fn().mockResolvedValue([
       { category_id: 'category_jp', name: 'Apple Gift Card | JP' },
     ]);
-    const shop = new DigitalShop({ cardCategories, cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() }, 100, 0);
+    starsRate.mockReset().mockResolvedValue({ price_per_star: '0.02', min_amount: 50, max_amount: 125_000 });
+    const shop = new DigitalShop({ cardCategories, cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() },
+      100, 0, ['card', 'topup', 'gift', 'stars'], starsRate);
     app = await buildApp(baseDeps({ digital: {
       shop,
       readCodes: vi.fn().mockResolvedValue(['PRIVATE-CODE']),
     } }));
+  });
+
+  it('exposes Stars quantity limits without using cached limits to approve the quote', async () => {
+    const headers = authHeader();
+    const limits = await app.inject({ method: 'GET', url: '/api/digital/stars/limits', headers });
+    expect(limits.json()).toMatchObject({ success: true, data: { minQuantity: 50, maxQuantity: 100_000 } });
+
+    starsRate.mockResolvedValue({ price_per_star: '0.02', min_amount: 100, max_amount: 125_000 });
+    const quote = await app.inject({ method: 'POST', url: '/api/digital/quote', headers,
+      payload: { purchase: { kind: 'stars', username: '@receiver', quantity: 50 } },
+    });
+    expect(quote.json()).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
   });
 
   it('lists a supplier region and quotes the exact category chosen on the storefront', async () => {

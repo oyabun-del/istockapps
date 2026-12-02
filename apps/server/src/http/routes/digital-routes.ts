@@ -1,6 +1,7 @@
 import {
   ACTIVE_PAYMENT_METHODS, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN,
   STEAM_LOGIN_PATTERN, STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
+  TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
 } from '@istock/shared';
 import { orderIdParamSchema } from '@istock/shared/schemas';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -21,8 +22,8 @@ const purchase = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('card'), categoryId: sku, cardId: sku }),
   z.object({
     kind: z.literal('stars'),
-    username: z.string().trim().regex(/^@?[A-Za-z0-9_]{5,32}$/).transform((value) => `@${value.replace(/^@/, '').toLowerCase()}`),
-    quantity: z.number().int().positive().max(100_000),
+    username: z.string().trim().regex(TELEGRAM_STARS_USERNAME_PATTERN).transform((value) => `@${value.replace(/^@/, '').toLowerCase()}`),
+    quantity: z.number().int().positive().max(TELEGRAM_STARS_MAX_QUANTITY),
   }),
   z.object({
     kind: z.literal('topup'),
@@ -81,6 +82,7 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
   app.get('/digital', async () => ok({
     enabled: Boolean(digital?.shop?.kinds.length), kinds: digital?.shop?.kinds ?? [], categories: await digital?.shop?.categories() ?? [],
   }));
+  app.get('/digital/stars/limits', limited, async () => ok(await providerCall(() => requireShop(digital).starsLimits())));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);
     return ok(await providerCall(() => requireShop(digital).cards(category)));

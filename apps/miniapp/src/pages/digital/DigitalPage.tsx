@@ -1,12 +1,13 @@
 import {
   CARD_MIN_KOPECKS, formatRub, LEGAL_PATHS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN, STEAM_LOGIN_PATTERN,
-  STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
+  STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB, TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
   type ActivePaymentMethod, type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalPurchaseInput,
 } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import instructionVideo from '../../../../server/assets/instruction.mp4?url';
+import pubgUcIcon from '../../assets/storefront/pubg-uc.png';
 import { Page } from '../../components/layout/Page';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
@@ -15,11 +16,12 @@ import { ApiError, api, errorMessage } from '../../lib/api';
 import { queryKeys } from '../../lib/queries';
 import type { IconName } from '../../lib/icons';
 import { CardCategoryPicker, cardRegionLabel } from './CardCategoryPicker';
+import { DigitalOfferPicker, DigitalPaymentOptions, FieldHelp, ServiceHeading } from './DigitalCheckoutUi';
 import { storefrontSections } from './storefront';
 
 const STEAM_AMOUNTS = [300, 500, 1000, 2500, 5000];
+const STAR_AMOUNTS = [50, 100, 250, 500, 1000];
 const STEAM_AMOUNT_HELP = `От ${formatRub(STEAM_TOPUP_MIN_RUB * 100)} до ${formatRub(STEAM_TOPUP_MAX_RUB * 100)} зачисления.`;
-const PAYMENT_LABELS: Record<ActivePaymentMethod, string> = { XTR: 'Telegram Stars', SBP: 'СБП', CARD: 'Банковская карта' };
 type Section = {
   id: string;
   label: string;
@@ -30,10 +32,10 @@ type Section = {
   categories: DigitalCardCategoryDto[];
 };
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const FIELD = `min-h-12 w-full scroll-mt-24 rounded-xl border border-outline bg-surface-container-lowest px-3 py-2.5 text-body-md text-on-surface placeholder:text-outline aria-[invalid=true]:border-error ${FOCUS}`;
+const FIELD = `min-h-12 w-full rounded-xl border border-outline bg-surface-container-lowest px-3 py-2.5 text-base text-on-surface placeholder:text-outline aria-[invalid=true]:border-error ${FOCUS}`;
 const LABEL = 'flex flex-col gap-2 text-label-lg';
-const PANEL = 'rounded-2xl bg-surface-container p-space-lg';
-const CHOICE = 'flex min-h-11 items-center justify-center rounded-xl px-2 py-2 text-center text-label-lg';
+const PANEL = 'digital-panel';
+const CHOICE = 'digital-choice flex min-h-11 items-center justify-center px-2 py-2 text-center text-label-lg';
 const FILTERS = [
   { id: 'all', label: 'Все' },
   { id: 'services', label: 'Пополнение и игры' },
@@ -46,6 +48,14 @@ function ProductIcon({ art, icon }: Pick<Section, 'art' | 'icon'>) {
       {art ? <img src={art} alt="" className="h-full w-full object-contain p-1.5" /> : <Icon name={icon} />}
     </span>
   );
+}
+
+function formatQuantity(quantity: number) {
+  return quantity.toLocaleString('ru-RU');
+}
+
+function pubgVersionLabel(category: DigitalCardCategoryDto) {
+  return category.id === 'pubg_battlegrounds_global' ? 'PUBG: BATTLEGROUNDS (весь мир)' : category.name;
 }
 
 function VideoInstruction() {
@@ -109,7 +119,7 @@ export function DigitalPage() {
   const current = catalog.data?.enabled ? sections.find(({ id }) => id === params.get('service')) : undefined;
   const steam = services.filter(({ mode }) => mode === 'topup' || mode === 'gift');
   const isSteam = current?.mode === 'topup' || current?.mode === 'gift';
-  const platforms = isSteam ? steam : current?.mode === 'card' ? cards : [];
+  const otherCards = current?.mode === 'card' ? cards.filter(({ id }) => id !== current.id) : [];
   const heading = useRef<HTMLHeadingElement>(null);
   const service = params.get('service');
   const previousService = useRef(service);
@@ -122,17 +132,18 @@ export function DigitalPage() {
   }, [service]);
 
   return (
-    <Page subtitle={current?.label ?? 'Цифровые товары'} hasBackButton hasBottomNav={!current}>
+    <Page subtitle="Цифровые товары" hasBackButton hasBottomNav={!current}>
       {current && (
-        <Button variant="ghost" icon="arrow_back" className={`mb-2 self-start ${FOCUS}`}
+        <Button variant="ghost" icon="arrow_back" className={`digital-back mb-1 self-start ${FOCUS}`}
           onClick={() => state?.fromCatalog ? navigate(-1) : navigate('/digital', { replace: true })}>
           К каталогу
         </Button>
       )}
-      <h1 ref={heading} tabIndex={-1}
-        className={current ? 'sr-only' : 'mb-space-md scroll-mt-28 text-headline-lg focus:outline-none'}>
-        {current?.label ?? 'Цифровые товары'}
-      </h1>
+      {!current && (
+        <h1 ref={heading} tabIndex={-1} className="mb-space-md scroll-mt-28 text-headline-lg focus:outline-none">
+          Цифровые товары
+        </h1>
+      )}
       {catalog.isPending && (
         <div role="status" className="grid gap-2">
           <span className="sr-only">Загружаем каталог</span>
@@ -146,32 +157,37 @@ export function DigitalPage() {
       )}
       {catalog.isError && <ErrorState message={errorMessage(catalog.error)} onRetry={() => void catalog.refetch()} />}
       {catalog.data && (catalog.data.enabled && sections.length > 0 ? (
-        current ? <>
-          {platforms.length > 1 && (
-            <nav aria-label={isSteam ? 'Услуги Steam' : 'Платформы'} className={`mb-space-lg flex gap-1 rounded-2xl bg-surface-container-lowest p-1.5 ${isSteam ? '' : 'flex-wrap'}`}>
-              {platforms.map(({ id, label }) => (
-                <Link key={id} to={`?service=${id}`} replace state={state} aria-current={id === current.id ? 'page' : undefined}
-                  className={`${CHOICE} ${FOCUS} flex-1 ${id === current.id ? 'bg-primary text-on-primary' : 'text-on-surface-variant hover:bg-surface-container'}`}>
+        current ? <div className="digital-service space-y-space-md" data-service={current.id}>
+          <ServiceHeading title={current.id === 'playstation' ? 'PlayStation Store' : current.label}
+            description={current.description} art={current.art} icon={current.icon} headingRef={heading} />
+          {isSteam && steam.length > 1 && (
+            <nav aria-label="Услуги Steam" className="grid grid-cols-2 gap-2">
+              {steam.map(({ id, mode }) => (
+                <Link key={id} to={`?service=${id}`} replace state={state}
+                  aria-current={id === current.id ? 'page' : undefined} className={CHOICE}>
+                  {mode === 'topup' ? 'Пополнение' : 'Игра в подарок'}
+                </Link>
+              ))}
+            </nav>
+          )}
+          <DigitalForm key={current.id} section={current} />
+          {otherCards.length > 0 && (
+            <nav aria-label="Другие подарочные карты" className="flex flex-wrap gap-x-4">
+              {otherCards.map(({ id, label }) => (
+                <Link key={id} to={`?service=${id}`} replace state={state}
+                  className="inline-flex min-h-11 items-center text-label-lg text-on-surface-variant hover:text-white">
                   {label}
                 </Link>
               ))}
             </nav>
           )}
-          <div className={`${PANEL} mb-space-lg flex items-center gap-4 bg-gradient-to-br from-surface-container-high to-surface-container`}>
-            <ProductIcon {...current} />
-            <div className="min-w-0">
-              <p className="text-headline-md">{current.label}</p>
-              <p className="mt-1 text-body-sm text-on-surface-variant">{current.description}</p>
-            </div>
-          </div>
-          <DigitalForm key={current.id} section={current} />
           {isSteam && (
             <p className="mt-space-md text-body-sm text-on-surface-variant">
               © 2026 Valve Corporation. Steam and the Steam logo are trademarks and/or registered trademarks of Valve
               Corporation in the U.S. and/or other countries.
             </p>
           )}
-        </> : (
+        </div> : (
           <div className="space-y-space-xl">
             {services.length > 0 && cards.length > 0 && (
               <div role="group" aria-label="Фильтр каталога" className="flex flex-wrap gap-2">
@@ -221,6 +237,8 @@ function DigitalForm({ section }: { section: Section }) {
   const steamLoginField = useRef<HTMLInputElement>(null);
   const steamAmountField = useRef<HTMLInputElement>(null);
   const steamInviteField = useRef<HTMLInputElement>(null);
+  const usernameField = useRef<HTMLInputElement>(null);
+  const quantityField = useRef<HTMLInputElement>(null);
   const summaryHeading = useRef<HTMLHeadingElement>(null);
 
   const cards = useQuery({
@@ -231,6 +249,12 @@ function DigitalForm({ section }: { section: Section }) {
     queryKey: ['digital-editions', appId], queryFn: () => api.digitalEditions(appId), enabled: mode === 'gift' && appId > 0,
   });
   const methods = useQuery({ queryKey: queryKeys.paymentMethods, queryFn: api.paymentMethods });
+  const starsLimits = useQuery({
+    queryKey: ['digital-stars-limits'], queryFn: api.digitalStarsLimits, enabled: mode === 'stars', staleTime: 60_000, retry: false,
+  }).data;
+  const starsPresets = starsLimits
+    ? STAR_AMOUNTS.filter((preset) => preset >= starsLimits.minQuantity && preset <= starsLimits.maxQuantity)
+    : [];
   const chosenEdition = editions.data?.find((edition) => edition.subId === subId);
   const rubles = amount.trim().replace(',', '.');
   const login = steamLogin.trim();
@@ -242,13 +266,19 @@ function DigitalForm({ section }: { section: Section }) {
     : Number(rubles) < STEAM_TOPUP_MIN_RUB || Number(rubles) > STEAM_TOPUP_MAX_RUB
       ? 'Введите сумму в указанном диапазоне.' : undefined;
   const inviteIssue = STEAM_INVITE_PATTERN.test(invitation) ? undefined : 'Вставьте полную ссылку-приглашение вида https://s.team/p/…/….';
+  const recipient = username.trim();
+  const usernameIssue = TELEGRAM_STARS_USERNAME_PATTERN.test(recipient) ? undefined
+    : 'Введите имя пользователя Telegram: от 5 до 32 латинских букв, цифр или знаков подчёркивания.';
+  const starsQuantity = Number(quantity);
+  const quantityIssue = /^\d+$/.test(quantity) && starsQuantity > 0 && starsQuantity <= TELEGRAM_STARS_MAX_QUANTITY
+    ? undefined : 'Введите допустимое целое количество Stars.';
   const purchase: DigitalPurchaseInput | null = mode === 'card'
     ? (cards.data?.some(({ id }) => id === cardId) ? { kind: 'card', categoryId: category, cardId } : null)
     : mode === 'topup'
       ? (!loginIssue && !amountIssue ? { kind: 'topup', steamLogin: login, amount: rubles } : null)
       : mode === 'stars'
-        ? (username.trim() && /^\d+$/.test(quantity) && Number(quantity) > 0
-          ? { kind: 'stars', username: username.trim(), quantity: Number(quantity) } : null)
+        ? (!usernameIssue && !quantityIssue
+          ? { kind: 'stars', username: `@${recipient.replace(/^@/, '').toLowerCase()}`, quantity: starsQuantity } : null)
         : (chosenEdition?.regions.some((offer) => offer.region === region) && !inviteIssue
         ? { kind: 'gift', appId, subId, region, inviteUrl: invitation } : null);
 
@@ -285,11 +315,15 @@ function DigitalForm({ section }: { section: Section }) {
   const quoteErrorCode = quote.error instanceof ApiError ? quote.error.code : undefined;
   const quoteLoginError = mode === 'topup' && quoteErrorCode === 'VALIDATION_ERROR';
   const quoteAmountError = mode === 'topup' && quoteErrorCode === 'ORDER_AMOUNT_TOO_LARGE';
+  const quoteQuantityError = mode === 'stars' && quoteErrorCode === 'VALIDATION_ERROR';
   const loginError = quoteLoginError ? errorMessage(quote.error) : attemptedQuote ? loginIssue : undefined;
   const amountError = quoteAmountError ? errorMessage(quote.error) : attemptedQuote ? amountIssue : undefined;
   const inviteError = attemptedQuote ? inviteIssue : undefined;
+  const usernameError = attemptedQuote ? usernameIssue : undefined;
+  const quantityError = quoteQuantityError ? errorMessage(quote.error) : attemptedQuote ? quantityIssue : undefined;
   const cardRegion = cardRegionLabel(categories.find(({ id }) => id === category)?.regionCode);
-  const canAskForQuote = mode === 'topup' || (mode === 'gift' ? Boolean(region) : Boolean(purchase));
+  const canAskForQuote = mode === 'topup' || mode === 'stars' || (mode === 'gift' ? Boolean(region) : Boolean(purchase));
+  const canChoosePayment = !methods.isPending && !methods.isError && availableMethods.length > 0;
 
   useEffect(() => {
     if (!currentQuote) return;
@@ -300,10 +334,12 @@ function DigitalForm({ section }: { section: Section }) {
   useEffect(() => {
     if (quoteLoginError) steamLoginField.current?.focus();
     if (quoteAmountError) steamAmountField.current?.focus();
-  }, [quoteLoginError, quoteAmountError]);
+    if (quoteQuantityError) quantityField.current?.focus();
+  }, [quoteLoginError, quoteAmountError, quoteQuantityError]);
 
   function resetQuote() {
     if (quote.data || quote.isError) quote.reset();
+    if (create.isError) create.reset();
   }
 
   function selectCategory(id: string) {
@@ -313,7 +349,7 @@ function DigitalForm({ section }: { section: Section }) {
   }
 
   return (
-    <form noValidate
+    <form noValidate className="digital-checkout"
       onSubmit={(event) => {
         event.preventDefault();
         if (busy || !canAskForQuote) return;
@@ -321,6 +357,7 @@ function DigitalForm({ section }: { section: Section }) {
           setAttemptedQuote(true);
           if (mode === 'topup') (loginIssue ? steamLoginField : steamAmountField).current?.focus();
           if (mode === 'gift') steamInviteField.current?.focus();
+          if (mode === 'stars') (usernameIssue ? usernameField : quantityField).current?.focus();
           return;
         }
         setAttemptedQuote(false);
@@ -331,42 +368,41 @@ function DigitalForm({ section }: { section: Section }) {
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-space-lg">
         {mode === 'card' && (
           <>
-            {isPubg && categories.length > 1 ? (
-              <label className={LABEL}>Версия игры
-                <select className={FIELD} value={category} onChange={(event) => selectCategory(event.target.value)}>
-                  {categories.map(({ id, name }) => (
-                    <option key={id} value={id}>
-                      {id === 'pubg_battlegrounds_global' ? 'PUBG: BATTLEGROUNDS (весь мир)' : name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            ) : isPubg ? (
-              <p className="text-label-lg">{selectedCategory?.name}</p>
+            {isPubg ? (
+              categories.length > 1 && (
+                <fieldset className={PANEL}>
+                  <legend className="sr-only">Версия игры</legend>
+                  <div className="grid grid-cols-2 gap-2">
+                    {categories.map((version) => (
+                      <label key={version.id} className="relative min-w-0">
+                        <input type="radio" name="pubg-version" className="peer sr-only" value={version.id}
+                          checked={version.id === category} onChange={() => selectCategory(version.id)} />
+                        <span className={`${CHOICE} h-full [font-size:clamp(0.75rem,3.8vw,0.875rem)]`}>
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{pubgVersionLabel(version)}</span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </fieldset>
+              )
             ) : (
               <CardCategoryPicker categories={categories} categoryId={category} regionHelp={regionHelp}
-                onSelect={selectCategory} />
+                quickSelect={Boolean(regionHelp)} onSelect={selectCategory} />
             )}
             {category && (
-              <fieldset className="min-w-0">
-                <legend className="mb-3 text-headline-sm">
-                  {category === 'pubg_mobile' ? 'Пакет UC' : isPubg ? 'Номинал кода' : 'Номинал карты'}
-                </legend>
-                {cards.isPending && <div role="status"><span className="sr-only">Загружаем номиналы</span><Skeleton className="h-20 bg-surface-container-high" /></div>}
-                {cards.data?.length === 0 && <p className="text-body-sm text-on-surface-variant">Нет в наличии</p>}
-                <div className={`grid grid-cols-2 gap-2 ${isPubg ? '' : 'min-[380px]:grid-cols-3'}`}>
-                  {cards.data?.map(({ id, name, priceKopecks }) => (
-                    <label key={id} className="relative min-w-0">
-                      <input type="radio" name="nominal" className="peer sr-only" value={id}
-                        checked={cardId === id} onChange={() => { resetQuote(); setCard({ category, id }); }} />
-                      <span className={`flex h-full min-h-24 cursor-pointer flex-col justify-between gap-2 rounded-2xl border border-transparent bg-surface-container p-3 peer-checked:border-primary peer-checked:bg-primary/10 peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-disabled:cursor-default ${isPubg ? '' : 'text-center'}`}>
-                        <span className="break-words text-headline-sm">{name}</span>
-                        <span className="break-words text-headline-md font-bold tabular-nums text-on-surface">{formatRub(priceKopecks)}</span>
-                      </span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <DigitalOfferPicker offers={cards.data} loading={cards.isPending} selected={cardId}
+                title={category === 'pubg_mobile' ? 'Пакет UC' : isPubg ? 'Номинал кода' : 'Номинал карты'}
+                art={category === 'pubg_mobile' ? pubgUcIcon : section.id === 'roblox' ? section.art : undefined}
+                onSelect={(id) => { resetQuote(); setCard({ category, id }); }} />
+            )}
+            {category && section.id !== 'app-store' && (
+              <div className="digital-panel digital-help-panel">
+                <FieldHelp title="Где получить код?">
+                  После оплаты и выдачи код появится в заказе. {isPubg
+                    ? 'Активируйте его для выбранной версии PUBG.'
+                    : 'Активируйте его на аккаунте выбранного региона.'}
+                </FieldHelp>
+              </div>
             )}
           </>
         )}
@@ -380,16 +416,18 @@ function DigitalForm({ section }: { section: Section }) {
                   aria-invalid={Boolean(loginError)} aria-describedby={loginError ? 'steam-login-help steam-login-error' : 'steam-login-help'}
                   value={steamLogin} onChange={(event) => { resetQuote(); setSteamLogin(event.target.value); }} />
               </label>
-              <p id="steam-login-help" className="flex gap-2 text-body-sm text-on-surface-variant">
-                <Icon name="info" className="text-[17px] text-primary" />
+              <p id="steam-login-help" className="text-body-sm text-on-surface-variant">
                 Укажите имя аккаунта, которое вводите при входе в Steam.
               </p>
               {loginError && <p id="steam-login-error" role="alert" className="text-body-sm text-error">{loginError}</p>}
+              <FieldHelp title="Где найти логин?">
+                Откройте Steam, нажмите на имя аккаунта в правом верхнем углу и выберите «Об аккаунте».
+              </FieldHelp>
             </div>
             <div className={`${PANEL} space-y-3`}>
               <label className={LABEL}>Сумма зачисления, ₽
-                <input ref={steamAmountField} className={`${FIELD} h-16 text-center tabular-nums [font-size:clamp(1rem,6vw,2rem)]`}
-                  inputMode="decimal" maxLength={8} required
+                <input ref={steamAmountField} className={`${FIELD} h-16 text-center font-semibold tabular-nums [font-size:clamp(1.25rem,7vw,2rem)]`}
+                  inputMode="decimal" maxLength={8} placeholder="0 ₽" required
                   aria-invalid={Boolean(amountError)} aria-describedby={amountError ? 'steam-amount-help steam-amount-error' : 'steam-amount-help'}
                   value={amount} onChange={(event) => { resetQuote(); setAmount(event.target.value); }} />
               </label>
@@ -398,7 +436,7 @@ function DigitalForm({ section }: { section: Section }) {
               <div role="group" aria-label="Быстрый выбор суммы" className="flex flex-wrap gap-1.5">
                 {STEAM_AMOUNTS.map((preset) => (
                   <button key={preset} type="button" aria-pressed={Number(rubles) === preset}
-                    className={`min-h-11 flex-1 whitespace-nowrap rounded-full px-2 text-label-md ${FOCUS} ${Number(rubles) === preset ? 'bg-primary text-on-primary' : 'bg-surface-container-lowest text-on-surface'}`}
+                    className="digital-choice digital-amount-preset min-h-11 whitespace-nowrap px-1 text-label-md"
                     onClick={() => { resetQuote(); setAmount(String(preset)); }}>
                     {preset.toLocaleString('ru-RU')} ₽
                   </button>
@@ -408,16 +446,49 @@ function DigitalForm({ section }: { section: Section }) {
           </>
         )}
         {mode === 'stars' && (
-          <div className={`${PANEL} grid gap-4`}>
-            <label className={LABEL}>Получатель в Telegram
-              <input className={FIELD} value={username} placeholder="@username" maxLength={33} autoCapitalize="none"
-                onChange={(event) => setUsername(event.target.value)} />
-            </label>
-            <label className={LABEL}>Количество Stars к зачислению
-              <input className={FIELD} value={quantity} inputMode="numeric" maxLength={6}
-                onChange={(event) => setQuantity(event.target.value)} />
-            </label>
-          </div>
+          <>
+            <div className={`${PANEL} space-y-3`}>
+              <label className={LABEL}>Получатель в Telegram
+                <input ref={usernameField} className={FIELD} value={username} placeholder="@username" maxLength={33}
+                  autoCapitalize="none" autoComplete="off" spellCheck={false} required aria-invalid={Boolean(usernameError)}
+                  aria-describedby={usernameError ? 'stars-username-help stars-username-error' : 'stars-username-help'}
+                  onChange={(event) => { resetQuote(); setUsername(event.target.value); }} />
+              </label>
+              <p id="stars-username-help" className="text-body-sm text-on-surface-variant">
+                Введите @username из профиля получателя.
+              </p>
+              {usernameError && <p id="stars-username-error" role="alert" className="text-body-sm text-error">{usernameError}</p>}
+              <FieldHelp title="Где найти @username?">
+                В Telegram откройте «Настройки» и найдите поле «Имя пользователя». Для другого получателя откройте его профиль.
+              </FieldHelp>
+            </div>
+            <div className={`${PANEL} space-y-3`}>
+              <label className={LABEL}>Количество Stars к зачислению
+                <input ref={quantityField} className={`${FIELD} h-16 text-center font-semibold tabular-nums [font-size:clamp(1.25rem,7vw,2rem)]`}
+                  value={quantity} inputMode="numeric" maxLength={6} placeholder="0 ★" required
+                  aria-invalid={Boolean(quantityError)}
+                  aria-describedby={[starsLimits && 'stars-quantity-help', quantityError && 'stars-quantity-error'].filter(Boolean).join(' ') || undefined}
+                  onChange={(event) => { resetQuote(); setQuantity(event.target.value); }} />
+              </label>
+              {starsLimits && (
+                <p id="stars-quantity-help" className="text-body-sm text-on-surface-variant">
+                  {formatQuantity(starsLimits.minQuantity)}–{formatQuantity(starsLimits.maxQuantity)} Stars
+                </p>
+              )}
+              {quantityError && <p id="stars-quantity-error" role="alert" className="text-body-sm text-error">{quantityError}</p>}
+              {starsPresets.length > 0 && (
+                <div role="group" aria-label="Быстрый выбор Stars" className="flex flex-wrap gap-1.5">
+                  {starsPresets.map((preset) => (
+                    <button key={preset} type="button" aria-pressed={starsQuantity === preset}
+                      className="digital-choice digital-amount-preset min-h-11 whitespace-nowrap px-1 text-label-md"
+                      onClick={() => { resetQuote(); setQuantity(String(preset)); }}>
+                      {formatQuantity(preset)} ★
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </>
         )}
         {mode === 'gift' && (
           <div className={`${PANEL} grid gap-4`}>
@@ -459,32 +530,53 @@ function DigitalForm({ section }: { section: Section }) {
           </div>
         )}
         {failedQuery && <ErrorState message={errorMessage(failedQuery.error)} onRetry={() => void failedQuery.refetch()} />}
-        {quote.isError && !quoteLoginError && !quoteAmountError && <p role="alert" className="text-error">{errorMessage(quote.error)}</p>}
+        {quote.isError && !quoteLoginError && !quoteAmountError && !quoteQuantityError && (
+          <p role="alert" className="text-error">{errorMessage(quote.error)}</p>
+        )}
         {!currentQuote && (mode !== 'card' || category) && (
-          <div className={mode === 'card' && purchase
-            ? 'sticky bottom-0 z-10 -mx-margin bg-surface px-margin pt-2 pb-[max(0.75rem,var(--tg-safe-area-inset-bottom,env(safe-area-inset-bottom,0px)))] sm:static sm:m-0 sm:p-0'
-            : undefined}>
-            <Button type="submit" size="lg" icon="shopping_cart" isFullWidth disabled={!canAskForQuote} isLoading={quote.isPending}>
+          <div className="digital-checkout-action" data-sticky={Boolean(purchase)}>
+            <Button type="submit" size="lg" isFullWidth className="digital-checkout-button"
+              disabled={!canAskForQuote} isLoading={quote.isPending}>
               Проверить цену
             </Button>
           </div>
         )}
         {currentQuote && (
           <section aria-label="Итого" className={`${PANEL} flex flex-col gap-space-md`}>
-            <h2 ref={summaryHeading} tabIndex={-1}
-              className={`scroll-mt-[calc(4rem+var(--tg-content-safe-area-inset-top,0px))] text-headline-sm ${FOCUS}`}>{currentQuote.name}</h2>
+            <div>
+              <p className="mb-1 text-label-md text-on-surface-variant">Итого</p>
+              <h2 ref={summaryHeading} tabIndex={-1} className="digital-scroll-target break-words text-headline-md">
+                {currentQuote.name}
+              </h2>
+            </div>
             {mode === 'card' && cardRegion && <p className="text-body-sm">Регион карты — {cardRegion}</p>}
+            {isPubg && selectedCategory && <p className="text-body-sm">Версия игры — {pubgVersionLabel(selectedCategory)}</p>}
             {mode === 'topup' && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="min-w-0 break-all text-body-sm">Логин получателя — <strong>{login}</strong></p>
-                <Button variant="ghost" className={FOCUS} onClick={() => steamLoginField.current?.focus()}>
-                  Изменить логин
-                </Button>
+              <div>
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <p className="min-w-0 break-all text-body-sm">Логин получателя — <strong>{login}</strong></p>
+                  <button type="button" className="min-h-11 text-label-lg text-[#a8c6ff]"
+                    onClick={() => steamLoginField.current?.focus()}>
+                    Изменить логин
+                  </button>
+                </div>
+                <p className="text-body-sm">К зачислению — <strong>{formatRub(Math.round(Number(rubles) * 100))}</strong></p>
               </div>
             )}
             {mode === 'gift' && <p className="break-all text-body-sm">Получатель: {inviteUrl.trim()}</p>}
-            {mode === 'stars' && <p className="text-body-sm">Получатель: {username.trim()}</p>}
-            <p className="flex flex-wrap items-baseline justify-between gap-x-3 border-y border-outline-variant py-3 text-body-md text-on-surface-variant">
+            {currentQuote.purchase.kind === 'stars' && (
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-2">
+                  <p className="min-w-0 break-all text-body-sm">Получатель — <strong>{currentQuote.purchase.username}</strong></p>
+                  <button type="button" className="min-h-11 text-label-lg text-[#a8c6ff]"
+                    onClick={() => usernameField.current?.focus()}>
+                    Изменить получателя
+                  </button>
+                </div>
+                <p className="text-body-sm">К зачислению — <strong>{formatQuantity(currentQuote.purchase.quantity)} Stars</strong></p>
+              </div>
+            )}
+            <p className="digital-price-panel flex flex-wrap items-baseline justify-between gap-x-3 text-body-md text-slate-200">
               К оплате <strong className="text-headline-lg tabular-nums text-on-surface">{payable}</strong>
             </p>
             {create.isError && <p role="alert" className="text-error">{errorMessage(create.error)}</p>}
@@ -505,13 +597,8 @@ function DigitalForm({ section }: { section: Section }) {
               </div>
             ) : (
               <>
-                <label className={LABEL}>Способ оплаты
-                  <select className={FIELD} value={selectedMethod?.method ?? ''}
-                    onChange={(event) => { setMethod(event.target.value as ActivePaymentMethod | ''); setAcceptedTerms(false); }}>
-                    {availableMethods.length > 1 && <option value="">Выберите способ</option>}
-                    {availableMethods.map(({ method }) => <option key={method} value={method}>{PAYMENT_LABELS[method]}</option>)}
-                  </select>
-                </label>
+                <DigitalPaymentOptions methods={availableMethods.map((item) => item.method)} selected={selectedMethod?.method}
+                  onSelect={(nextMethod) => { setMethod(nextMethod); setAcceptedTerms(false); }} />
                 {selectedMethod?.method === 'XTR' && (
                   <div className="flex flex-wrap items-center gap-x-3">
                     <label className="flex min-h-11 flex-1 items-center gap-2 text-body-sm">
@@ -519,24 +606,28 @@ function DigitalForm({ section }: { section: Section }) {
                         onChange={(event) => setAcceptedTerms(event.target.checked)} />
                       Принимаю условия покупки
                     </label>
-                    <Link className={`inline-flex min-h-11 items-center text-body-sm text-primary underline ${FOCUS}`}
+                    <Link className="inline-flex min-h-11 items-center text-body-sm text-[#a8c6ff] underline"
                       to={LEGAL_PATHS.terms}>Читать условия</Link>
                   </div>
                 )}
-                <Button size="lg" icon="credit_card" isLoading={create.isPending}
-                  disabled={!selectedMethod || (selectedMethod.method === 'XTR' && !acceptedTerms)}
-                  onClick={() => {
-                    if (selectedMethod) create.mutate({
-                      purchase: currentQuote.purchase,
-                      expectedTotalKopecks: currentQuote.priceKopecks,
-                      paymentMethod: selectedMethod.method,
-                    });
-                  }}>
-                  Выставить счёт
-                </Button>
               </>
             )}
           </section>
+        )}
+        {currentQuote && canChoosePayment && (
+          <div className="digital-checkout-action" data-sticky={Boolean(selectedMethod) && (selectedMethod?.method !== 'XTR' || acceptedTerms)}>
+            <Button size="lg" isFullWidth className="digital-checkout-button" isLoading={create.isPending}
+              disabled={!selectedMethod || (selectedMethod.method === 'XTR' && !acceptedTerms)}
+              onClick={() => {
+                if (selectedMethod) create.mutate({
+                  purchase: currentQuote.purchase,
+                  expectedTotalKopecks: currentQuote.priceKopecks,
+                  paymentMethod: selectedMethod.method,
+                });
+              }}>
+              Выставить счёт
+            </Button>
+          </div>
         )}
       </fieldset>
       <p role="status" className="sr-only">

@@ -126,6 +126,14 @@ export type DigitalPurchaseInput =
   | { kind: 'gift'; appId: number; subId: number; region: string; inviteUrl: string };
 export type DigitalProductKind = DigitalPurchaseInput['kind'];
 
+export const TELEGRAM_STARS_USERNAME_PATTERN = /^@?[A-Za-z0-9_]{5,32}$/;
+export const TELEGRAM_STARS_MAX_QUANTITY = 100_000;
+
+export interface DigitalStarsLimitsDto {
+  minQuantity: number;
+  maxQuantity: number;
+}
+
 export interface DigitalOfferDto {
   id: string;
   name: string;

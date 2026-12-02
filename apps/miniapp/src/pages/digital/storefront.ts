@@ -2,13 +2,14 @@ import type { DigitalCatalogDto } from '@istock/shared';
 import appleCard from '../../assets/storefront/app-store-itunes-card.png';
 import playStationLogo from '../../assets/storefront/playstation-store.png';
 import pubgMobileLogo from '../../assets/storefront/pubg-mobile.webp';
+import robuxIcon from '../../assets/storefront/robux.svg';
 import steamLogo from '../../assets/storefront/steam.svg';
 import telegramLogo from '../../assets/storefront/telegram.svg';
 
 const CARD_SECTIONS = [
   { id: 'app-store', label: 'App Store & iTunes', description: 'Подарочные карты Apple', art: appleCard, icon: 'apps' },
-  { id: 'playstation', label: 'PlayStation', description: 'Карты PlayStation Store', art: playStationLogo, icon: 'sports_esports' },
-  { id: 'roblox', label: 'Roblox', description: 'Карты Robux', art: undefined, icon: 'sports_esports' },
+  { id: 'playstation', label: 'PlayStation', description: 'Подарочные карты для кошелька', art: playStationLogo, icon: 'sports_esports' },
+  { id: 'roblox', label: 'Roblox', description: 'Подарочные карты Robux', art: robuxIcon, icon: 'grid_view' },
   { id: 'pubg', label: 'PUBG', description: 'Коды активации', art: pubgMobileLogo, icon: 'sports_esports' },
 ] as const;
 const SERVICE_SECTIONS = [

@@ -52,9 +52,9 @@ it('keeps PlayStation and Roblox in distinct storefront sections', async () => {
   await userEvent.click(await screen.findByRole('link', { name: 'PlayStation' }));
   const region = screen.getByRole('group', { name: 'Регион аккаунта' });
   expect(screen.queryByRole('group', { name: 'Номинал карты' })).not.toBeInTheDocument();
-  await userEvent.click(within(region).getByRole('button', { name: 'Выберите регион' }));
   await userEvent.click(within(region).getByRole('button', { name: 'Турция' }));
   expect(region).toHaveTextContent('Турция');
+  expect(within(region).getByRole('button', { name: 'Турция' })).toHaveAttribute('aria-pressed', 'true');
   expect(region.querySelector('img')).toHaveAttribute('src', expect.stringContaining('tr.svg'));
   expect(region).not.toHaveTextContent('Россия');
   await userEvent.click(screen.getByRole('button', { name: 'К каталогу' }));
@@ -104,9 +104,10 @@ it('shows a server quote before creating a gift-card invoice', async () => {
   await userEvent.click(await screen.findByRole('radio', { name: /60 UC/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
   expect(await screen.findByRole('heading', { name: 'PUBG Mobile · 60 UC' })).toHaveFocus();
+  expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent('Версия игры — PUBG Mobile');
   expect(screen.getByText(/Цена подтверждена/)).toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();
-  await userEvent.selectOptions(await screen.findByLabelText('Способ оплаты'), 'SBP');
+  expect(await screen.findByRole('radio', { name: 'СБП' })).toBeChecked();
   await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
   expect(await screen.findByTestId('navigated')).toBeInTheDocument();
   expect(create).toHaveBeenCalledWith({
@@ -128,11 +129,10 @@ it('refreshes a stale price and asks the buyer to approve the new total', async 
     .mockResolvedValueOnce(makeOrder());
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
   await userEvent.click(await screen.findByRole('link', { name: 'Roblox' }));
-  await userEvent.click(screen.getByRole('button', { name: 'Выберите регион' }));
   await userEvent.click(screen.getByRole('button', { name: 'Россия' }));
   await userEvent.click(await screen.findByRole('radio', { name: /100 Robux/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  await userEvent.selectOptions(await screen.findByLabelText('Способ оплаты'), 'SBP');
+  expect(await screen.findByRole('radio', { name: 'СБП' })).toBeChecked();
   await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
   await waitFor(() => expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent(/К оплате 125/));
   expect(create).toHaveBeenCalledTimes(1);
@@ -198,19 +198,48 @@ it('quotes an edition only for a region returned by the supplier and shows its r
 
 it('shows delivered Stars separately from the native invoice amount', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
+  vi.spyOn(api, 'digitalStarsLimits').mockResolvedValue({ minQuantity: 50, maxQuantity: 300 });
   vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }, { method: 'XTR', kopecksPerStar: 100 }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 50 ⭐', priceKopecks: 9901 });
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
   await userEvent.click(await screen.findByRole('link', { name: 'Telegram Stars' }));
-  await userEvent.type(await screen.findByLabelText('Получатель в Telegram'), '@receiver');
-  await userEvent.type(screen.getByLabelText('Количество Stars к зачислению'), '50');
+  const recipient = await screen.findByLabelText('Получатель в Telegram');
+  await userEvent.type(recipient, 'Receiver');
+  await userEvent.click(await screen.findByRole('button', { name: '50 ★' }));
+  expect(screen.queryByRole('button', { name: '500 ★' })).not.toBeInTheDocument();
+  expect(screen.getByLabelText('Количество Stars к зачислению')).toHaveValue('50');
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
   expect(await screen.findByText('Telegram Stars · 50 ⭐')).toBeInTheDocument();
-  await userEvent.selectOptions(screen.getByLabelText('Способ оплаты'), 'XTR');
-  expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent('К оплате 100 ⭐');
-  await userEvent.selectOptions(screen.getByLabelText('Способ оплаты'), 'SBP');
-  expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent(/К оплате .*₽/);
+  const summary = screen.getByRole('region', { name: 'Итого' });
+  await userEvent.click(within(summary).getByRole('radio', { name: 'Telegram Stars' }));
+  expect(summary).toHaveTextContent('К зачислению — 50 Stars');
+  expect(summary).toHaveTextContent('К оплате 100 ⭐');
+  await userEvent.click(within(summary).getByRole('radio', { name: 'СБП' }));
+  expect(summary).toHaveTextContent(/К оплате .*₽/);
   expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@receiver', quantity: 50 });
+  await userEvent.type(recipient, '2');
+  expect(screen.queryByRole('region', { name: 'Итого' })).not.toBeInTheDocument();
+});
+
+it('allows manual Stars orders when supplier limits cannot be loaded and identifies invalid recipients', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
+  vi.spyOn(api, 'digitalStarsLimits').mockRejectedValue(new ApiError('CATALOG_PROVIDER_ERROR', 'Недоступно', 502));
+  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 125 ⭐', priceKopecks: 10_000 });
+  const user = userEvent.setup();
+  renderWithProviders(<DigitalPage />, { route: '/digital?service=telegram-stars', path: '/digital' });
+
+  const recipient = await screen.findByLabelText('Получатель в Telegram');
+  await user.type(recipient, '@bad');
+  await user.type(screen.getByLabelText('Количество Stars к зачислению'), '125');
+  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(recipient).toHaveFocus();
+  expect(recipient).toHaveAttribute('aria-invalid', 'true');
+  expect(quote).not.toHaveBeenCalled();
+  await user.type(recipient, 'name');
+  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(await screen.findByRole('region', { name: 'Итого' })).toHaveTextContent('@badname');
+  expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@badname', quantity: 125 });
 });
 
 it('explains unavailable payment and reuses the quote when a method returns', async () => {
@@ -226,7 +255,7 @@ it('explains unavailable payment and reuses the quote when a method returns', as
   expect(await screen.findByText(/Способы оплаты сейчас недоступны/)).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Выставить счёт' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Обновить способы оплаты' }));
-  expect(await screen.findByLabelText('Способ оплаты')).toHaveValue('XTR');
+  expect(await screen.findByRole('radio', { name: 'Telegram Stars' })).toBeChecked();
   const invoice = screen.getByRole('button', { name: 'Выставить счёт' });
   expect(invoice).toBeDisabled();
   await user.click(screen.getByRole('checkbox', { name: 'Принимаю условия покупки' }));
@@ -245,9 +274,9 @@ it('names both PUBG games in the selector and clears the old package on a switch
   renderWithProviders(<DigitalPage />, { route: '/digital?service=pubg', path: '/digital' });
 
   await userEvent.click(await screen.findByRole('radio', { name: /60 UC/ }));
-  const game = screen.getByRole('combobox', { name: 'Версия игры' });
-  expect(within(game).getByRole('option', { name: 'PUBG Mobile' })).toBeInTheDocument();
-  await userEvent.selectOptions(game, within(game).getByRole('option', { name: /PUBG: BATTLEGROUNDS/ }));
+  const game = screen.getByRole('group', { name: 'Версия игры' });
+  expect(within(game).getByRole('radio', { name: 'PUBG Mobile' })).toBeChecked();
+  await userEvent.click(within(game).getByRole('radio', { name: /PUBG: BATTLEGROUNDS/ }));
   expect(await screen.findByRole('radio', { name: /500 G-Coin/ })).not.toBeChecked();
   expect(screen.getByRole('button', { name: 'Проверить цену' })).toBeDisabled();
 });

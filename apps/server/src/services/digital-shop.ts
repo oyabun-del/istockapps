@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
-  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS,
-  type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind,
+  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS, TELEGRAM_STARS_MAX_QUANTITY,
+  type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind, type DigitalStarsLimitsDto,
 } from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
@@ -53,6 +53,16 @@ export class DigitalShop {
     return this.priceEditions(offers, await this.markupFor('steam_gift'));
   }
 
+  async starsLimits(): Promise<DigitalStarsLimitsDto> {
+    this.requireKind('stars');
+    return this.cached('stars-limits', async () => {
+      const { min_amount, max_amount } = await this.starsTerms();
+      const maxQuantity = Math.min(max_amount, TELEGRAM_STARS_MAX_QUANTITY);
+      if (min_amount > maxQuantity) throw this.unavailable();
+      return { minQuantity: min_amount, maxQuantity };
+    });
+  }
+
   async quote(purchase: FazerPurchase): Promise<OrderItem> {
     this.requireKind(purchase.kind);
     let name: string;
@@ -90,8 +100,7 @@ export class DigitalShop {
         break;
       }
       case 'stars': {
-        if (!this.rateForStars) throw this.unavailable();
-        const terms = await this.rateForStars();
+        const terms = await this.starsTerms();
         if (purchase.quantity < terms.min_amount || purchase.quantity > terms.max_amount) {
           throw new AppError('VALIDATION_ERROR', `Допустимое количество Stars — от ${terms.min_amount} до ${terms.max_amount}.`);
         }
@@ -111,6 +120,11 @@ export class DigitalShop {
       priceKopecks,
       discountKopecks: 0,
     };
+  }
+
+  private starsTerms() {
+    if (!this.rateForStars) throw this.unavailable();
+    return this.rateForStars();
   }
 
   private cardCatalog(): Promise<ReadonlyMap<string, CardCategory>> {

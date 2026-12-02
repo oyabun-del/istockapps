@@ -17,7 +17,7 @@ const otherRegions: Record<string, string> = {
 };
 const regionSearchNames: Record<string, string> = { GB: 'UK Англия', AE: 'UAE', SA: 'KSA', US: 'USA Соединенные Штаты' };
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const field = `min-h-12 w-full rounded-xl border border-outline bg-surface-container-lowest px-3 py-2 text-body-md ${focus}`;
+const field = `min-h-12 w-full rounded-xl border border-outline bg-surface-container-lowest px-3 py-2 text-base ${focus}`;
 
 function regionName(code: string | undefined, names: Intl.DisplayNames) {
   if (!code) return undefined;
@@ -58,10 +58,11 @@ function groupByRegion(categories: DigitalCardCategoryDto[]) {
   }).sort((a, b) => a.label.localeCompare(b.label, 'ru'));
 }
 
-export function CardCategoryPicker({ categories, categoryId, regionHelp, onSelect }: {
+export function CardCategoryPicker({ categories, categoryId, regionHelp, quickSelect = false, onSelect }: {
   categories: DigitalCardCategoryDto[];
   categoryId: string;
   regionHelp?: string;
+  quickSelect?: boolean;
   onSelect: (id: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -74,16 +75,28 @@ export function CardCategoryPicker({ categories, categoryId, regionHelp, onSelec
   if (!groups.length || (groups.length === 1 && !groups[0]!.regionCode && groups[0]!.cards.length === 1)) return null;
 
   const canChoose = groups.length > 1 || !selected || Boolean(regionHelp);
+  const showQuickSelect = quickSelect && groups.length <= 4;
   const label = categories.every(({ regionCode }) => regionCode) ? 'Регион аккаунта' : 'Регион и тип карты';
   const query = normalizeSearch(search);
   const visible = groups.filter((group) => group.search.includes(query));
   const selectedLabel = selected && <><RegionFlag code={selected.regionCode} />{selected.label}</>;
 
   return (
-    <div className="space-y-3">
+    <div className="digital-panel space-y-3">
       <fieldset className="min-w-0">
-        <legend className="mb-2 text-label-lg">{label}</legend>
-        {canChoose ? (
+        <legend className="mb-2 text-headline-sm">{label}</legend>
+        {showQuickSelect ? (
+          <div className="grid grid-cols-2 gap-2" aria-describedby={regionHelp ? helpId : undefined}>
+            {groups.map((group) => (
+              <button key={group.key} type="button" aria-pressed={group.key === selected?.key}
+                onClick={() => { if (group.key !== selected?.key) onSelect(group.cards[0]!.id); }}
+                className="digital-choice flex min-h-11 min-w-0 items-center gap-2 px-2 py-2 text-left text-label-lg">
+                <RegionFlag code={group.regionCode} />
+                <span className="min-w-0 break-words">{group.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : canChoose ? (
           <>
             <button type="button" ref={toggle} aria-expanded={open} aria-controls={panelId}
               aria-describedby={regionHelp ? helpId : undefined}

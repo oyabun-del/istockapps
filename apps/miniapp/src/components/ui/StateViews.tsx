@@ -58,7 +58,7 @@ export function Skeleton({ className = '' }: SkeletonProps) {
 
 export function FullScreenLoader() {
   return (
-    <div className="flex min-h-[100dvh] items-center justify-center text-primary">
+    <div role="status" className="flex min-h-[100dvh] items-center justify-center text-primary">
       <span className="sr-only">Загрузка…</span>
       <span className="inline-block h-8 w-8 animate-spin rounded-full border-2 border-current border-r-transparent" />
     </div>

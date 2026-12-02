@@ -1,19 +1,20 @@
-import { useEffect, useRef } from 'react';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { ErrorState, FullScreenLoader } from './components/ui/StateViews';
 import { errorMessage } from './lib/api';
 import { useMe } from './lib/queries';
 import { getStartParam } from './lib/telegram';
-import { AppPage } from './pages/app/AppPage';
-import { CartPage } from './pages/cart/CartPage';
-import { CatalogPage } from './pages/catalog/CatalogPage';
-import { DigitalPage } from './pages/digital/DigitalPage';
-import { DownloadsPage } from './pages/downloads/DownloadsPage';
-import { SubscriptionGate } from './pages/gate/SubscriptionGate';
-import { GuidePage } from './pages/guide/GuidePage';
-import { LegalPage } from './pages/legal/LegalPage';
-import { OrderPage } from './pages/order/OrderPage';
-import { ProfilePage } from './pages/profile/ProfilePage';
+
+const AppPage = lazy(() => import('./pages/app/AppPage').then(({ AppPage }) => ({ default: AppPage })));
+const CartPage = lazy(() => import('./pages/cart/CartPage').then(({ CartPage }) => ({ default: CartPage })));
+const CatalogPage = lazy(() => import('./pages/catalog/CatalogPage').then(({ CatalogPage }) => ({ default: CatalogPage })));
+const DigitalPage = lazy(() => import('./pages/digital/DigitalPage').then(({ DigitalPage }) => ({ default: DigitalPage })));
+const DownloadsPage = lazy(() => import('./pages/downloads/DownloadsPage').then(({ DownloadsPage }) => ({ default: DownloadsPage })));
+const GuidePage = lazy(() => import('./pages/guide/GuidePage').then(({ GuidePage }) => ({ default: GuidePage })));
+const LegalPage = lazy(() => import('./pages/legal/LegalPage').then(({ LegalPage }) => ({ default: LegalPage })));
+const OrderPage = lazy(() => import('./pages/order/OrderPage').then(({ OrderPage }) => ({ default: OrderPage })));
+const ProfilePage = lazy(() => import('./pages/profile/ProfilePage').then(({ ProfilePage }) => ({ default: ProfilePage })));
+const SubscriptionGate = lazy(() => import('./pages/gate/SubscriptionGate').then(({ SubscriptionGate }) => ({ default: SubscriptionGate })));
 
 /** Opens `/orders/:id` when the Mini App was launched with ?startapp=<orderId>. */
 function StartParamRedirect() {
@@ -37,18 +38,20 @@ export function AppRoutes() {
   return (
     <>
       <StartParamRedirect />
-      <Routes>
-        <Route path="/" element={<CatalogPage />} />
-        <Route path="/digital" element={<DigitalPage />} />
-        <Route path="/apps/:appId" element={<AppPage />} />
-        <Route path="/cart" element={<CartPage />} />
-        <Route path="/orders" element={<DownloadsPage />} />
-        <Route path="/orders/:orderId" element={<OrderPage />} />
-        <Route path="/guide" element={<GuidePage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/legal/:doc" element={<LegalPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/" element={<CatalogPage />} />
+          <Route path="/digital" element={<DigitalPage />} />
+          <Route path="/apps/:appId" element={<AppPage />} />
+          <Route path="/cart" element={<CartPage />} />
+          <Route path="/orders" element={<DownloadsPage />} />
+          <Route path="/orders/:orderId" element={<OrderPage />} />
+          <Route path="/guide" element={<GuidePage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/legal/:doc" element={<LegalPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
     </>
   );
 }
@@ -67,10 +70,12 @@ export function App() {
   if (!me.data.isSubscribed) {
     // The documents stay readable before subscribing: they describe what the shop does with the data.
     return (
-      <Routes>
-        <Route path="/legal/:doc" element={<LegalPage />} />
-        <Route path="*" element={<SubscriptionGate me={me.data} />} />
-      </Routes>
+      <Suspense fallback={<FullScreenLoader />}>
+        <Routes>
+          <Route path="/legal/:doc" element={<LegalPage />} />
+          <Route path="*" element={<SubscriptionGate me={me.data} />} />
+        </Routes>
+      </Suspense>
     );
   }
   return <AppRoutes />;

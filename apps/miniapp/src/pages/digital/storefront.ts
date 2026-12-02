@@ -1,7 +1,7 @@
 import type { DigitalCatalogDto } from '@istock/shared';
 import appleCard from '../../assets/storefront/app-store-itunes-card.png';
 import playStationLogo from '../../assets/storefront/playstation-store.png';
-import pubgMobileLogo from '../../assets/storefront/pubg-mobile.png';
+import pubgMobileLogo from '../../assets/storefront/pubg-mobile.webp';
 import steamLogo from '../../assets/storefront/steam.svg';
 import telegramLogo from '../../assets/storefront/telegram.svg';
 

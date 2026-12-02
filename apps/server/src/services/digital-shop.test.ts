@@ -144,6 +144,15 @@ describe('digital shop quotes', () => {
     expect(api.canRefill).toHaveBeenCalledWith('buyer');
   });
 
+  it('rejects a Steam top-up quote when the payable total exceeds the order limit', async () => {
+    const { api, shop } = setup();
+    const purchase = { kind: 'topup', steamLogin: 'buyer', amount: '10000.00' } as const;
+    await expect(shop.quote(purchase)).rejects.toMatchObject({
+      code: 'ORDER_AMOUNT_TOO_LARGE', message: expect.stringContaining('Уменьшите сумму зачисления'),
+    });
+    await expect(new DigitalShop(api, 100, 0).quote(purchase)).resolves.toMatchObject({ priceKopecks: 1_000_000 });
+  });
+
   it('quotes the selected Steam Gift and converts RUB topups with the supplier rate', async () => {
     const { shop } = setup();
     await expect(shop.games()).resolves.toEqual([{ appid: 42, name: 'Test game' }]);

@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
-import { MAX_ORDER_TOTAL_KOPECKS, type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind } from '@istock/shared';
+import {
+  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS,
+  type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind,
+} from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
@@ -80,6 +83,10 @@ export class DigitalShop {
         name = `Пополнение Steam · ${purchase.amount} ₽`;
         const cost = new Prisma.Decimal(purchase.amount).div(await this.api.rubRate());
         priceKopecks = this.retailPrice(cost, await this.markupFor('steam_topup'));
+        if (exceedsOrderLimit(priceKopecks)) {
+          throw new AppError('ORDER_AMOUNT_TOO_LARGE',
+            `С учётом комиссии к оплате ${formatRub(priceKopecks)}. Лимит заказа — ${formatRub(MAX_ORDER_TOTAL_KOPECKS)}. Уменьшите сумму зачисления.`);
+        }
         break;
       }
       case 'stars': {

@@ -1,4 +1,7 @@
-import { ACTIVE_PAYMENT_METHODS, MAX_ORDER_TOTAL_KOPECKS } from '@istock/shared';
+import {
+  ACTIVE_PAYMENT_METHODS, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN,
+  STEAM_LOGIN_PATTERN, STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
+} from '@istock/shared';
 import { orderIdParamSchema } from '@istock/shared/schemas';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -23,15 +26,16 @@ const purchase = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('topup'),
-    steamLogin: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_.-]+$/),
-    amount: z.string().regex(/^\d{1,5}(?:\.\d{1,2})?$/)
-      .refine((value) => Number(value) >= 100 && Number(value) <= 10_000, 'Допустимая сумма от 100 до 10 000 ₽')
+    steamLogin: z.string().trim().min(1).max(64).regex(STEAM_LOGIN_PATTERN),
+    amount: z.string().regex(STEAM_AMOUNT_PATTERN)
+      .refine((value) => Number(value) >= STEAM_TOPUP_MIN_RUB && Number(value) <= STEAM_TOPUP_MAX_RUB,
+        `Допустимая сумма от ${formatRub(STEAM_TOPUP_MIN_RUB * 100)} до ${formatRub(STEAM_TOPUP_MAX_RUB * 100)}`)
       .transform((value) => Number(value).toFixed(2)),
   }),
   z.object({
     kind: z.literal('gift'), appId: steamId, subId: steamId,
     region: z.string().regex(/^[A-Z]{2,8}$/),
-    inviteUrl: z.string().trim().max(200).regex(/^https:\/\/s\.team\/p\/[a-zA-Z0-9-]+\/[a-zA-Z0-9-]+\/?$/),
+    inviteUrl: z.string().trim().max(200).regex(STEAM_INVITE_PATTERN),
   }),
 ]);
 const quoteInput = z.object({ purchase });

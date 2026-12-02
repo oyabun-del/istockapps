@@ -4,3 +4,4 @@ export * from './money.js';
 export * from './pricing.js';
 export * from './plural.js';
 export * from './legal.js';
+export * from './steam-checkout.js';

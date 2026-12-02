@@ -34,7 +34,7 @@ export function AppHeader({ subtitle }: Props) {
           />
           <span className="flex flex-col">
             <span className="text-headline-sm leading-tight text-on-surface">iStockApps</span>
-            <span className="text-label-sm font-medium leading-none text-on-surface-variant">{subtitle}</span>
+            <span className="text-label-md font-medium text-on-surface-variant">{subtitle}</span>
           </span>
         </Link>
         <Link

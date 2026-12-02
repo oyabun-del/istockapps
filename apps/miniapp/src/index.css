@@ -7,7 +7,7 @@
   body,
   #root {
     min-height: 100%;
-    background-color: #10131a;
+    @apply bg-surface;
   }
 
   body {
@@ -26,26 +26,25 @@
   }
 
   :focus-visible {
-    outline: 2px solid #facc15;
+    outline: 2px solid theme('colors.primary');
     outline-offset: 2px;
   }
 
   /* Browser surfaces themed from the palette. */
   ::selection {
-    background-color: rgb(37 99 235 / 0.45);
-    color: #eeefff;
+    @apply bg-primary/25 text-on-surface;
   }
 
   input,
   textarea,
   select {
-    caret-color: #facc15;
-    accent-color: #facc15;
+    caret-color: theme('colors.primary');
+    accent-color: theme('colors.primary');
     color-scheme: dark;
   }
 
   ::placeholder {
-    color: #8d90a0;
+    @apply text-outline;
     opacity: 1;
   }
 }

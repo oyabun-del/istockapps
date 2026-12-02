@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
-  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS, TELEGRAM_STARS_MAX_QUANTITY,
-  type DigitalCardCategoryDto, type DigitalOfferDto, type DigitalProductKind, type DigitalStarsLimitsDto,
+  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_GIFT_SEARCH_LIMIT, TELEGRAM_STARS_MAX_QUANTITY,
+  type DigitalCardCategoryDto, type DigitalGameDto, type DigitalOfferDto, type DigitalProductKind, type DigitalStarsLimitsDto,
 } from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
@@ -14,10 +14,19 @@ import type { CategoryMarkup, MarkupCategory } from './category-markup.js';
 
 const MAX_CACHE_ENTRIES = 128;
 const CACHE_MS = 60_000;
+const STEAM_CATALOG_CACHE_MS = 30 * 60_000;
+const STEAM_CATALOG_RETRY_MS = 3 * 60_000;
+const STEAM_GAME_LIST_LIMIT = 100;
+
+function normalizeTitle(value: string) {
+  return value.trim().toLowerCase().replaceAll('ё', 'е');
+}
 
 export class DigitalShop {
   private readonly cache = new Map<string, { until: number; value: Promise<unknown> }>();
   private lastCardCatalog = existingCardCatalog;
+  private steamCatalog?: { until: number; value: Promise<DigitalGameDto[]> };
+  private lastSteamCatalog?: DigitalGameDto[];
 
   constructor(
     private readonly api: Pick<FazerCards, 'cardCategories' | 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
@@ -42,9 +51,24 @@ export class DigitalShop {
     return this.priceCards(offers, this.markupFor(markup));
   }
 
-  async games() {
+  async games(search?: string): Promise<DigitalGameDto[]> {
     this.requireKind('gift');
-    return this.cached('games', () => this.api.games());
+    const query = search === undefined ? undefined : normalizeTitle(search);
+    if (query === '') return [];
+
+    const games = await this.loadSteamCatalog();
+    if (query === undefined) return games.slice(0, STEAM_GAME_LIST_LIMIT);
+
+    const exact: DigitalGameDto[] = [];
+    const prefixes: DigitalGameDto[] = [];
+    const partial: DigitalGameDto[] = [];
+    for (const game of games) {
+      const title = normalizeTitle(game.name);
+      if (title === query) exact.push(game);
+      else if (title.startsWith(query)) prefixes.push(game);
+      else if (title.includes(query)) partial.push(game);
+    }
+    return [...exact, ...prefixes, ...partial].slice(0, STEAM_GIFT_SEARCH_LIMIT);
   }
 
   async editions(appId: number) {
@@ -125,6 +149,26 @@ export class DigitalShop {
   private starsTerms() {
     if (!this.rateForStars) throw this.unavailable();
     return this.rateForStars();
+  }
+
+  private loadSteamCatalog(): Promise<DigitalGameDto[]> {
+    const now = Date.now();
+    if (this.steamCatalog && this.steamCatalog.until > now) return this.steamCatalog.value;
+
+    const refresh = {
+      until: now + STEAM_CATALOG_RETRY_MS,
+      value: this.api.games().then((games) => {
+        this.lastSteamCatalog = games;
+        refresh.until = Date.now() + STEAM_CATALOG_CACHE_MS;
+        return games;
+      }).catch((error: unknown) => {
+        this.logger.warn({ err: error }, 'Failed to refresh the FazerCards Steam catalog');
+        if (!this.lastSteamCatalog) throw error;
+        return this.lastSteamCatalog;
+      }),
+    };
+    this.steamCatalog = refresh;
+    return refresh.value;
   }
 
   private cardCatalog(): Promise<ReadonlyMap<string, CardCategory>> {

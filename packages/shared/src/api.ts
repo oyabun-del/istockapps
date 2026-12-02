@@ -143,6 +143,11 @@ export interface DigitalOfferDto {
   priceKopecks: number;
 }
 
+export interface DigitalGameDto {
+  appid: number;
+  name: string;
+}
+
 export interface DigitalEditionDto {
   subId: number;
   name: string;

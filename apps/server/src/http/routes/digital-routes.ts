@@ -1,5 +1,5 @@
 import {
-  DIGITAL_PAYMENT_METHOD, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN,
+  DIGITAL_PAYMENT_METHOD, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_GIFT_SEARCH_MAX_LENGTH, STEAM_INVITE_PATTERN,
   STEAM_LOGIN_PATTERN, STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
   TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
   type DigitalPaymentMethodDto,
@@ -94,7 +94,10 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
     const { category } = parseInput(z.object({ category: sku }), request.params);
     return ok(await providerCall(() => requireShop(digital).cards(category)));
   });
-  app.get('/digital/games', limited, async () => ok(await providerCall(() => requireShop(digital).games())));
+  app.get('/digital/games', { config: { rateLimit: { ...limitPerBuyer, max: 60 } } }, async (request) => {
+    const { q } = parseInput(z.object({ q: z.string().max(STEAM_GIFT_SEARCH_MAX_LENGTH).optional() }), request.query);
+    return ok(await providerCall(() => requireShop(digital).games(q)));
+  });
   app.get('/digital/games/:appId', limited, async (request) => {
     const { appId } = parseInput(z.object({ appId: z.coerce.number().pipe(steamId) }), request.params);
     return ok(await providerCall(() => requireShop(digital).editions(appId)));

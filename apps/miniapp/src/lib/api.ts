@@ -11,6 +11,7 @@ import type {
   DigitalCatalogDto,
   DigitalCheckoutInput,
   DigitalEditionDto,
+  DigitalGameDto,
   DigitalOfferDto,
   DigitalPurchaseInput,
   DigitalStarsLimitsDto,
@@ -89,7 +90,7 @@ export const api = {
   digitalCatalog: () => request<DigitalCatalogDto>('GET', '/digital'),
   digitalStarsLimits: () => request<DigitalStarsLimitsDto>('GET', '/digital/stars/limits'),
   digitalCards: (category: string) => request<DigitalOfferDto[]>('GET', `/digital/cards/${encodeURIComponent(category)}`),
-  digitalGames: () => request<{ appid: number; name: string }[]>('GET', '/digital/games'),
+  digitalGames: (query: string) => request<DigitalGameDto[]>('GET', `/digital/games?${new URLSearchParams({ q: query })}`),
   digitalEditions: (appId: number) => request<DigitalEditionDto[]>('GET', `/digital/games/${appId}`),
   digitalQuote: (purchase: DigitalPurchaseInput) =>
     request<{ name: string; priceKopecks: number }>('POST', '/digital/quote', { purchase }),

@@ -114,9 +114,12 @@ export class FazerCards {
   }
 
   async games() {
-    return (await this.request('steam-gifts/games?limit=100', z.object({
+    const { games, meta } = await this.request('steam-gifts/games', z.object({
       games: z.array(z.object({ appid: z.number().int().positive(), name: z.string() })),
-    }))).games;
+      meta: z.object({ truncated: z.boolean() }).optional(),
+    }));
+    if (meta?.truncated) throw new Error('Incomplete FazerCards Steam catalog');
+    return games;
   }
 
   async editions(appId: number) {

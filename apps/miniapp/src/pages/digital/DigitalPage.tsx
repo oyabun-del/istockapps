@@ -1,7 +1,7 @@
 import {
   DIGITAL_PAYMENT_METHOD, formatRub, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN, STEAM_LOGIN_PATTERN,
   STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB, TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
-  type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalPurchaseInput,
+  type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalGameDto, type DigitalPurchaseInput,
 } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -18,6 +18,7 @@ import { PAYMENT_METHOD_META } from '../../lib/order-status';
 import type { IconName } from '../../lib/icons';
 import { CardCategoryPicker, cardRegionLabel } from './CardCategoryPicker';
 import { DigitalOfferPicker, FieldHelp, ServiceHeading } from './DigitalCheckoutUi';
+import { SteamGiftGamePicker } from './SteamGiftGamePicker';
 import { storefrontSections } from './storefront';
 
 const STEAM_AMOUNTS = [300, 500, 1000, 2500, 5000];
@@ -226,7 +227,7 @@ function DigitalForm({ section }: { section: Section }) {
   const cardId = chosenCard?.category === category ? chosenCard.id : '';
   const [steamLogin, setSteamLogin] = useState('');
   const [amount, setAmount] = useState('');
-  const [appId, setAppId] = useState(0);
+  const [game, setGame] = useState<DigitalGameDto>();
   const [subId, setSubId] = useState(0);
   const [region, setRegion] = useState('');
   const [inviteUrl, setInviteUrl] = useState('');
@@ -243,7 +244,7 @@ function DigitalForm({ section }: { section: Section }) {
   const cards = useQuery({
     queryKey: ['digital-cards', category], queryFn: () => api.digitalCards(category), enabled: mode === 'card' && !!category,
   });
-  const games = useQuery({ queryKey: ['digital-games'], queryFn: api.digitalGames, enabled: mode === 'gift' });
+  const appId = game?.appid ?? 0;
   const editions = useQuery({
     queryKey: ['digital-editions', appId], queryFn: () => api.digitalEditions(appId), enabled: mode === 'gift' && appId > 0,
   });
@@ -254,7 +255,12 @@ function DigitalForm({ section }: { section: Section }) {
   const starsPresets = starsLimits
     ? STAR_AMOUNTS.filter((preset) => preset >= starsLimits.minQuantity && preset <= starsLimits.maxQuantity)
     : [];
-  const chosenEdition = editions.data?.find((edition) => edition.subId === subId);
+  const regions = [...new Set(editions.data?.flatMap((edition) => edition.regions.map((offer) => offer.region)))];
+  const regionalEditions = editions.data?.flatMap((edition) => {
+    const offer = edition.regions.find((entry) => entry.region === region);
+    return offer ? [{ subId: edition.subId, name: edition.name, priceKopecks: offer.priceKopecks }] : [];
+  }) ?? [];
+  const hasSelectedEdition = regionalEditions.some((edition) => edition.subId === subId);
   const rubles = amount.trim().replace(',', '.');
   const login = steamLogin.trim();
   const invitation = inviteUrl.trim();
@@ -278,7 +284,7 @@ function DigitalForm({ section }: { section: Section }) {
       : mode === 'stars'
         ? (!usernameIssue && !quantityIssue
           ? { kind: 'stars', username: `@${recipient.replace(/^@/, '').toLowerCase()}`, quantity: starsQuantity } : null)
-        : (chosenEdition?.regions.some((offer) => offer.region === region) && !inviteIssue
+        : (hasSelectedEdition && !inviteIssue
         ? { kind: 'gift', appId, subId, region, inviteUrl: invitation } : null);
 
   const quote = useMutation({
@@ -306,7 +312,7 @@ function DigitalForm({ section }: { section: Section }) {
   const hasCispay = methods.data?.some(({ method }) => method === DIGITAL_PAYMENT_METHOD) ?? false;
   const payable = currentQuote && formatRub(currentQuote.priceKopecks);
   const busy = quote.isPending || create.isPending;
-  const failedQuery = [cards, games, editions].find((query) => query.isError);
+  const failedQuery = [cards, editions].find((query) => query.isError);
   const quoteErrorCode = quote.error instanceof ApiError ? quote.error.code : undefined;
   const quoteLoginError = mode === 'topup' && quoteErrorCode === 'VALIDATION_ERROR';
   const quoteAmountError = mode === 'topup' && quoteErrorCode === 'ORDER_AMOUNT_TOO_LARGE';
@@ -317,7 +323,7 @@ function DigitalForm({ section }: { section: Section }) {
   const usernameError = attemptedQuote ? usernameIssue : undefined;
   const quantityError = quoteQuantityError ? errorMessage(quote.error) : attemptedQuote ? quantityIssue : undefined;
   const cardRegion = cardRegionLabel(categories.find(({ id }) => id === category)?.regionCode);
-  const canAskForQuote = mode === 'topup' || mode === 'stars' || (mode === 'gift' ? Boolean(region) : Boolean(purchase));
+  const canAskForQuote = mode === 'topup' || mode === 'stars' || (mode === 'gift' ? hasSelectedEdition : Boolean(purchase));
   const canPay = methods.isSuccess && hasCispay;
   const paymentMethod = PAYMENT_METHOD_META[DIGITAL_PAYMENT_METHOD];
 
@@ -342,6 +348,13 @@ function DigitalForm({ section }: { section: Section }) {
     resetQuote();
     setCategory(id);
     setCard(undefined);
+  }
+
+  function selectGame(selected?: DigitalGameDto) {
+    resetQuote();
+    setGame(selected);
+    setRegion('');
+    setSubId(0);
   }
 
   return (
@@ -487,28 +500,28 @@ function DigitalForm({ section }: { section: Section }) {
         )}
         {mode === 'gift' && (
           <div className={`${PANEL} grid gap-4`}>
-            <label className={LABEL}>Игра
-              <select className={FIELD} value={appId}
-                onChange={(event) => { resetQuote(); setAppId(Number(event.target.value)); setSubId(0); setRegion(''); }}>
-                <option value={0}>{games.isPending ? 'Загрузка…' : 'Выберите игру'}</option>
-                {games.data?.map(({ appid, name }) => <option key={appid} value={appid}>{name}</option>)}
-              </select>
-            </label>
-            {appId > 0 && (
-              <label className={LABEL}>Издание
-                <select className={FIELD} value={subId} disabled={!editions.data?.length}
-                  onChange={(event) => { resetQuote(); setSubId(Number(event.target.value)); setRegion(''); }}>
-                  <option value={0}>{editions.isPending ? 'Загрузка…' : editions.data?.length ? 'Выберите издание' : 'Нет предложений'}</option>
-                  {editions.data?.map((edition) => <option key={edition.subId} value={edition.subId}>{edition.name}</option>)}
+            <SteamGiftGamePicker game={game} onSelect={selectGame} />
+            {game && editions.isPending && (
+              <p role="status" className="text-body-sm text-on-surface-variant">Загружаем доступные регионы…</p>
+            )}
+            {editions.isSuccess && regions.length === 0 && (
+              <p role="status" className="text-body-sm text-on-surface-variant">Для этой игры сейчас нет доступных предложений.</p>
+            )}
+            {regions.length > 0 && (
+              <label className={LABEL}>Регион аккаунта получателя
+                <select className={FIELD} value={region}
+                  onChange={(event) => { resetQuote(); setRegion(event.target.value); setSubId(0); }}>
+                  <option value="">Выберите регион Steam</option>
+                  {regions.map((code) => <option key={code} value={code}>{cardRegionLabel(code)}</option>)}
                 </select>
               </label>
             )}
-            {chosenEdition && (
-              <label className={LABEL}>Регион аккаунта Steam
-                <select className={FIELD} value={region} onChange={(event) => { resetQuote(); setRegion(event.target.value); }}>
-                  <option value="">Выберите регион</option>
-                  {chosenEdition.regions.map(({ region, priceKopecks }) => (
-                    <option key={region} value={region}>{region} · {formatRub(priceKopecks)}</option>
+            {regionalEditions.length > 0 && (
+              <label className={LABEL}>Издание
+                <select className={FIELD} value={subId} onChange={(event) => { resetQuote(); setSubId(Number(event.target.value)); }}>
+                  <option value={0}>Выберите издание</option>
+                  {regionalEditions.map(({ subId, name, priceKopecks }) => (
+                    <option key={subId} value={subId}>{name} · {formatRub(priceKopecks)}</option>
                   ))}
                 </select>
               </label>

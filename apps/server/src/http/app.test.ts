@@ -155,9 +155,19 @@ describe('catalog', () => {
     expect(failed.json().error.code).toBe('CATALOG_PROVIDER_ERROR');
   });
 
-  it('lists SBP and card as the payment methods', async () => {
+  it('lists Platega SBP for app orders', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/payment-methods', headers: authHeader() });
-    expect(response.json().data).toEqual([{ method: 'SBP' }, { method: 'CARD' }]);
+    expect(response.json().data).toEqual([{ method: 'SBP' }]);
+  });
+
+  it('rejects new app orders paid by CisPay', async () => {
+    for (const paymentMethod of ['CISPAY_SBP', 'CARD']) {
+      const response = await app.inject({ method: 'POST', url: '/api/orders', headers: authHeader(),
+        payload: { appIds: ['sberbank'], paymentMethod },
+      });
+      expect(response.statusCode).toBeGreaterThanOrEqual(400);
+    }
+    expect(await ctx.orders.listOrders(BUYER.id)).toHaveLength(0);
   });
 });
 
@@ -205,12 +215,25 @@ describe('digital checkout through HTTP', () => {
     expect(quote.json()).toMatchObject({ success: true, data: { name: 'Apple Gift Card | JP · 60 UC', priceKopecks: 10_000 } });
   });
 
+  it('lists only CisPay SBP for digital orders', async () => {
+    const response = await app.inject({ method: 'GET', url: '/api/digital/payment-methods', headers: authHeader() });
+    expect(response.json()).toMatchObject({ success: true, data: [{ method: 'CISPAY_SBP' }] });
+  });
+
+  it.each(['SBP', 'CARD', 'XTR'])('rejects %s for new digital orders', async (paymentMethod) => {
+    const response = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
+      payload: { purchase, paymentMethod, expectedTotalKopecks: 10_000 },
+    });
+    expect(response.json()).toMatchObject({ success: false });
+    expect(await ctx.orders.listOrders(BUYER.id)).toHaveLength(0);
+  });
+
   it('creates a payable order and refuses to expose a code before delivery or to a different buyer', async () => {
     const headers = authHeader();
     const quote = await app.inject({ method: 'POST', url: '/api/digital/quote', headers, payload: { purchase } });
     expect(quote.json()).toMatchObject({ success: true, data: { priceKopecks: 10_000 } });
 
-    const payload = { purchase, paymentMethod: 'SBP', expectedTotalKopecks: 10_000 };
+    const payload = { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 10_000 };
     const created = await app.inject({ method: 'POST', url: '/api/digital/orders', headers, payload });
     expect(created.json()).toMatchObject({ success: true, data: { status: 'awaiting_payment', digital: { kind: 'card' } } });
     const { id } = created.json().data;
@@ -221,7 +244,9 @@ describe('digital checkout through HTTP', () => {
     if (!order?.paymentId || !order.digitalRequest) throw new Error('Expected a persisted digital invoice');
     const notice = { paymentId: order.paymentId, status: 'PAID', amountKopecks: 10_000, isSandbox: false } as const;
     await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['SBP']);
-    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['SBP']);
+    expect((await ctx.repos.orders.findById(id))?.status).toBe('awaiting_payment');
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['CISPAY_SBP']);
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, notice, ['CISPAY_SBP']);
     const paid = await ctx.repos.orders.findById(id);
     expect(paid).toMatchObject({ status: 'paid', digitalState: 'queued', isSandbox: false });
     expect((await app.inject({ method: 'POST', url: `/api/orders/${id}/confirm-download`, headers })).statusCode).toBe(409);
@@ -253,7 +278,7 @@ describe('digital checkout through HTTP', () => {
 
   it('rejects a stale buyer price', async () => {
     const result = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
-      payload: { purchase, paymentMethod: 'SBP', expectedTotalKopecks: 50 } });
+      payload: { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 50 } });
     expect(result.json()).toMatchObject({ success: false, error: { code: 'PRICE_CHANGED' } });
   });
 });

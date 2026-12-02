@@ -107,12 +107,12 @@ it('shows a server quote before creating a gift-card invoice', async () => {
   expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent('Версия игры — PUBG Mobile');
   expect(screen.getByText(/Цена подтверждена/)).toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();
-  expect(await screen.findByRole('radio', { name: 'СБП' })).toBeChecked();
+  expect(await screen.findByText('СБП через CisPay')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
   expect(await screen.findByTestId('navigated')).toBeInTheDocument();
   expect(create).toHaveBeenCalledWith({
     purchase: { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' },
-    paymentMethod: 'SBP',
+    paymentMethod: 'CISPAY_SBP',
     expectedTotalKopecks: 10_000,
   });
 });

@@ -10,7 +10,7 @@ const PAYMENT_ID = '0192a4b8-0000-7000-8000-0000000000aa';
 const INPUT: CreatePaymentInput = {
   orderId: 'ord-1',
   amountKopecks: 34950,
-  method: 'CARD',
+  method: 'CISPAY_SBP',
   customerId: '42',
   description: 'СберБанк, заказ #1',
   successUrl: 'https://t.me/bot?start=1',
@@ -51,7 +51,7 @@ function callback(fields: Record<string, unknown> = {}): Buffer {
 }
 
 describe('CispayProvider.createPayment', () => {
-  it('opens a card invoice in kopecks under our order id and returns the payment page', async () => {
+  it('opens an SBP invoice in kopecks under our order id and returns the payment page', async () => {
     const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(
       jsonResponse({ id: PAYMENT_ID, order_id: 'ord-1', status: 'PENDING', amount: 34950, charged_amount: 34950, payment_url: 'https://pay.cispay.app/p/1', created_at: '2026-11-18T10:00:00Z' }, 201),
     );
@@ -67,7 +67,7 @@ describe('CispayProvider.createPayment', () => {
       amount: 34950,
       currency: 'RUB',
       order_id: 'ord-1',
-      payment_method: 'CARD',
+      payment_method: 'SBP',
       customer_id: '42',
       redirect_success_url: 'https://t.me/bot?start=1',
       redirect_fail_url: 'https://t.me/bot?start=1',
@@ -75,9 +75,9 @@ describe('CispayProvider.createPayment', () => {
     });
   });
 
-  it('refuses methods other than card without calling the API', async () => {
+  it.each(['SBP', 'CARD'] as const)('refuses %s without calling the API', async (method) => {
     const fetchFn = vi.fn<typeof fetch>();
-    await expect(createProvider(fetchFn).createPayment({ ...INPUT, method: 'SBP' })).rejects.toBeInstanceOf(PaymentProviderError);
+    await expect(createProvider(fetchFn).createPayment({ ...INPUT, method })).rejects.toBeInstanceOf(PaymentProviderError);
     expect(fetchFn).not.toHaveBeenCalled();
   });
 
@@ -140,21 +140,21 @@ describe('CispayProvider.getPayment', () => {
 });
 
 describe('CispayProvider.listMethods', () => {
-  function capabilities(storeActive: boolean, cardActive: boolean) {
+  function capabilities(storeActive: boolean, sbpActive: boolean, cardActive = false) {
     return jsonResponse({
       store_id: SHOP_ID,
       store_name: 'iStock',
       is_active: storeActive,
       payment_methods: [
-        { payment_method: 'SBP', is_active: true, system_fee_percent: 300, customer_fee_share_percent: 0 },
+        { payment_method: 'SBP', is_active: sbpActive, system_fee_percent: 300, customer_fee_share_percent: 0 },
         { payment_method: 'CARD', is_active: cardActive, system_fee_percent: 350, customer_fee_share_percent: 0 },
       ],
     });
   }
 
-  it('offers card only, while both the store and its card method are active', async () => {
-    expect(await createProvider(vi.fn<typeof fetch>().mockResolvedValue(capabilities(true, true))).listMethods()).toEqual(['CARD']);
-    expect(await createProvider(vi.fn<typeof fetch>().mockResolvedValue(capabilities(true, false))).listMethods()).toEqual([]);
+  it('offers only SBP while the store and its SBP method are active', async () => {
+    expect(await createProvider(vi.fn<typeof fetch>().mockResolvedValue(capabilities(true, true))).listMethods()).toEqual(['CISPAY_SBP']);
+    expect(await createProvider(vi.fn<typeof fetch>().mockResolvedValue(capabilities(true, false, true))).listMethods()).toEqual([]);
     expect(await createProvider(vi.fn<typeof fetch>().mockResolvedValue(capabilities(false, true))).listMethods()).toEqual([]);
   });
 
@@ -178,7 +178,7 @@ describe('CispayProvider.listMethods', () => {
     const provider = createProvider(fetchFn);
 
     await expect(provider.listMethods()).rejects.toBeInstanceOf(PaymentProviderError);
-    expect(await provider.listMethods()).toEqual(['CARD']);
+    expect(await provider.listMethods()).toEqual(['CISPAY_SBP']);
   });
 });
 

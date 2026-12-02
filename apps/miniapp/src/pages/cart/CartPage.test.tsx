@@ -184,65 +184,27 @@ describe('CartPage', () => {
   });
 
   describe('payment methods', () => {
-    it('picks SBP first and pays by card once the buyer chooses it', async () => {
+    it('opens the app cart on Platega SBP and ignores stale CisPay options', async () => {
       mockCatalog();
-      vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }, { method: 'CARD' }]);
+      const staleMethods = [{ method: 'SBP' }, { method: 'CARD' }, { method: 'CISPAY_SBP' }];
+      vi.spyOn(api, 'paymentMethods').mockResolvedValue(staleMethods as Awaited<ReturnType<typeof api.paymentMethods>>);
       const createOrder = vi
         .spyOn(api, 'createOrder')
-        .mockResolvedValue(makeOrder({ status: 'awaiting_payment', paymentMethod: 'CARD', paymentUrl: 'https://pay.cispay.app/1' }));
+        .mockResolvedValue(makeOrder({ status: 'awaiting_payment', paymentMethod: 'SBP', paymentUrl: 'https://pay.platega.io/1' }));
       vi.spyOn(window, 'open').mockReturnValue(null);
       fillCart(1);
       renderCart();
 
       const sbp = await screen.findByRole('radio', { name: /СБП/ });
-      const card = screen.getByRole('radio', { name: /Карта РФ/ });
       expect(sbp).toHaveAttribute('aria-checked', 'true');
       expect(screen.getByText(/Безопасный платёж через Platega/)).toBeInTheDocument();
-
-      await userEvent.click(card);
-      expect(card).toHaveAttribute('aria-checked', 'true');
-      expect(sbp).toHaveAttribute('aria-checked', 'false');
-      expect(screen.getByText(/Безопасный платёж через CisPay/)).toBeInTheDocument();
+      expect(screen.getAllByRole('radio')).toEqual([sbp]);
 
       await acceptRules();
       await userEvent.click(screen.getByRole('button', { name: 'Оплатить 349 ₽' }));
       await waitFor(() =>
-        expect(createOrder).toHaveBeenCalledWith({ appIds: ['sberbank'], paymentMethod: 'CARD', expectedTotalKopecks: 34900 }),
+        expect(createOrder).toHaveBeenCalledWith({ appIds: ['sberbank'], paymentMethod: 'SBP', expectedTotalKopecks: 34900 }),
       );
-    });
-
-    it('takes card alone when SBP is off', async () => {
-      mockCatalog();
-      vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'CARD' }]);
-      fillCart(1);
-      renderCart();
-
-      expect(await screen.findByRole('radio', { name: /Карта РФ/ })).toHaveAttribute('aria-checked', 'true');
-      await acceptRules();
-      expect(screen.getByRole('button', { name: /Оплатить/ })).toBeEnabled();
-    });
-
-    it('does not offer card below its minimum and falls back to SBP', async () => {
-      vi.spyOn(api, 'app').mockResolvedValue({ ...SBER, priceKopecks: 4900 });
-      vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }, { method: 'CARD' }]);
-      fillCart(1);
-      renderCart();
-
-      const card = await screen.findByRole('radio', { name: /Карта РФ/ });
-      expect(card).toBeDisabled();
-      expect(screen.getByText('Картой — от 50 ₽')).toBeInTheDocument();
-      expect(screen.getByRole('radio', { name: /СБП/ })).toHaveAttribute('aria-checked', 'true');
-    });
-
-    it('blocks payment when card is the only method and the cart is below its minimum', async () => {
-      vi.spyOn(api, 'app').mockResolvedValue({ ...SBER, priceKopecks: 4900 });
-      vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'CARD' }]);
-      fillCart(1);
-      renderCart();
-
-      await screen.findByRole('radio', { name: /Карта РФ/ });
-      await acceptRules();
-      expect(screen.getByRole('button', { name: /Оплатить/ })).toBeDisabled();
     });
   });
 

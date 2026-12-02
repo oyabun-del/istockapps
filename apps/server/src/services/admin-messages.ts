@@ -12,6 +12,7 @@ export interface AdminMessage {
 const METHOD_LABELS: Record<PaymentMethod, string> = {
   SBP: 'СБП',
   CARD: 'Карта',
+  CISPAY_SBP: 'СБП (CisPay)',
   CRYPTO: 'Крипта (USDT)',
   PROMO: 'Промокод',
   XTR: 'Telegram Stars',

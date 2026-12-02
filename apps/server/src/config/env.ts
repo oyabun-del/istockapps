@@ -138,7 +138,7 @@ const envSchema = z
     /** API key; server-to-server only, never sent to the Mini App. */
     PLATEGA_SECRET: z.string().trim().min(1).optional(),
     PLATEGA_API_URL: httpsUrl.default('https://app.platega.io'),
-    /** Card payments through CisPay; set both or neither. Works alongside Platega (PAYMENT_PROVIDER=platega). */
+    /** CisPay SBP for digital orders; set both credentials or neither. */
     CISPAY_SHOP_ID: z.uuid().optional(),
     /** API key (cis_sec_…), also signs the callbacks; server-to-server only, never sent to the Mini App. */
     CISPAY_API_KEY: z.string().trim().min(1).optional(),
@@ -220,14 +220,14 @@ const envSchema = z
       ctx.addIssue({
         code: 'custom',
         path: ['CISPAY_API_KEY'],
-        message: 'CISPAY_SHOP_ID and CISPAY_API_KEY go together: set both to accept cards, or neither',
+        message: 'CISPAY_SHOP_ID and CISPAY_API_KEY go together: set both to accept digital payments, or neither',
       });
     }
-    if (env.CISPAY_SHOP_ID && env.PAYMENT_PROVIDER !== 'platega') {
+    if (env.CISPAY_SHOP_ID && env.PAYMENT_PROVIDER === 'mock') {
       ctx.addIssue({
         code: 'custom',
         path: ['CISPAY_SHOP_ID'],
-        message: 'CisPay card payments work only with real payments (PAYMENT_PROVIDER=platega)',
+        message: 'CisPay digital payments work only with real payments (PAYMENT_PROVIDER=platega or stars)',
       });
     }
     if (env.NODE_ENV === 'production' && env.PAYMENT_PROVIDER === 'mock' && !env.ALLOW_MOCK_PAYMENTS) {

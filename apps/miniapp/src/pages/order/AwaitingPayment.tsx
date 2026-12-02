@@ -110,7 +110,8 @@ function CancelOrder({ orderId }: { orderId: number }) {
 }
 
 function paymentPageName(method: PaymentMethod): string {
-  return method === 'SBP' || method === 'CARD' ? `странице ${PAYMENT_PROCESSORS[method]}` : 'странице оплаты';
+  return method === 'SBP' || method === 'CISPAY_SBP' || method === 'CARD'
+    ? `странице ${PAYMENT_PROCESSORS[method]}` : 'странице оплаты';
 }
 
 export function AwaitingPayment({ order, isRefreshing, onRefresh }: Props) {

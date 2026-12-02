@@ -1,9 +1,8 @@
-import { formatRub, type ActivePaymentMethod, type DigitalOfferDto } from '@istock/shared';
+import { formatRub, type DigitalOfferDto } from '@istock/shared';
 import type { ReactNode, Ref } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Skeleton } from '../../components/ui/StateViews';
 import type { IconName } from '../../lib/icons';
-import { PAYMENT_METHOD_META } from '../../lib/order-status';
 import './digital-checkout.css';
 
 export function ServiceHeading({ title, description, art, icon, headingRef }: {
@@ -25,7 +24,6 @@ export function ServiceHeading({ title, description, art, icon, headingRef }: {
     </header>
   );
 }
-
 export function FieldHelp({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="digital-help">
@@ -75,33 +73,6 @@ export function DigitalOfferPicker({ loading, offers, selected, title, art, onSe
             </span>
           </label>
         ))}
-      </div>
-    </fieldset>
-  );
-}
-
-export function DigitalPaymentOptions({ methods, selected, onSelect }: {
-  methods: ActivePaymentMethod[];
-  selected?: ActivePaymentMethod;
-  onSelect: (method: ActivePaymentMethod) => void;
-}) {
-  return (
-    <fieldset className="min-w-0">
-      <legend className="mb-2 text-label-lg">Способ оплаты</legend>
-      <div className="flex flex-wrap gap-2">
-        {methods.map((method) => {
-          const meta = PAYMENT_METHOD_META[method];
-          return (
-            <label key={method} className="relative flex min-w-0 flex-1">
-              <input type="radio" name="digital-payment" className="peer sr-only" checked={selected === method}
-                value={method} onChange={() => onSelect(method)} />
-              <span className="digital-choice flex min-h-12 flex-1 flex-col items-center justify-center gap-1.5 px-2 py-2 text-center text-label-lg sm:flex-row">
-                <Icon name={method === 'XTR' ? 'auto_awesome' : meta.icon} className="shrink-0 text-[17px]" />
-                {meta.label}
-              </span>
-            </label>
-          );
-        })}
       </div>
     </fieldset>
   );

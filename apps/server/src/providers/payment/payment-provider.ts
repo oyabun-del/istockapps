@@ -59,7 +59,7 @@ export interface PaymentProvider {
  * getPayment is told the order's method, so it asks the provider that opened the invoice.
  */
 export interface PaymentGateway {
-  listMethods(): Promise<PaymentMethod[]>;
+  listMethods(only?: readonly PaymentMethod[]): Promise<PaymentMethod[]>;
   createPayment(input: CreatePaymentInput): Promise<CreatedPayment>;
   getPayment(paymentId: string, method: PaymentMethod): Promise<PaymentState>;
 }

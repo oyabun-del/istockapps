@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { PaymentMethod } from '@istock/shared';
+import { DIGITAL_PAYMENT_METHOD, type PaymentMethod } from '@istock/shared';
 import {
   PaymentProviderError,
   type CreatePaymentInput,
@@ -20,7 +20,7 @@ export class MockPaymentProvider implements PaymentProvider {
   constructor(private readonly publicUrl: string) {}
 
   async listMethods(): Promise<PaymentMethod[]> {
-    return ['SBP', 'CARD', 'CRYPTO'];
+    return ['SBP', DIGITAL_PAYMENT_METHOD];
   }
 
   async createPayment(input: CreatePaymentInput): Promise<CreatedPayment> {

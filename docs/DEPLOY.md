@@ -101,7 +101,7 @@ nano .env
 | `REQUIRE_CHANNEL_SUBSCRIPTION` | необязательно: `false` отключает обязательную подписку на канал |
 | `SELLER_NAME`, `SELLER_EMAIL` | название магазина и почта для соглашения и политики конфиденциальности, без них сервер не стартует. Значение `SELLER_NAME` видно покупателям как есть |
 | `PLATEGA_MERCHANT_ID`, `PLATEGA_SECRET` | кабинет Platega → «Настройки» |
-| `CISPAY_SHOP_ID`, `CISPAY_API_KEY` | необязательно, оплата картой: кабинет CisPay → «Настройки магазина». Задаются оба или ни одного |
+| `CISPAY_SHOP_ID`, `CISPAY_API_KEY` | СБП в «Пополнениях». Оба значения берутся в кабинете CisPay, в настройках магазина |
 | `INSTALLIOS_API_KEY`, `INSTALLIOS_DEFAULT_PRICE_RUB`, `INSTALLIOS_PRICES` | ключ партнёра и цены |
 
 `NODE_ENV`, `PORT`, `TRUST_PROXY_HOPS`, `WEBAPP_URL`, `PUBLIC_URL` и `DATABASE_URL` задаёт `compose.yaml` — в `.env` их не нужно (и они бы не применились). Адреса Mini App и callback получаются из `DOMAIN`.
@@ -139,14 +139,12 @@ curl https://shop.example.com/health # {"success":true,"data":{"status":"ok"},..
 
 Поступление callback видно в логе: `docker compose logs app | grep "Payment callback"` (в записи есть `provider`). Platega делает всего несколько попыток доставки; если callback не дошёл, статус всё равно подтянется опросом, только медленнее, а отправить его повторно можно из кабинета.
 
-## 7a. CisPay (оплата картой)
+## 7a. СБП через CisPay в «Пополнениях»
 
 1. В кабинете CisPay → «Настройки магазина» возьмите Shop ID и API-ключ, впишите их в `.env` (`CISPAY_SHOP_ID`, `CISPAY_API_KEY`) и перезапустите `app`.
-2. Там же укажите webhook_url `https://shop.example.com/webhooks/cispay`.
+2. Там же включите метод СБП и укажите URL вебхука `https://shop.example.com/webhooks/cispay`.
 3. Проверьте обработчик платежом из Песочницы кабинета: в логе появится `Payment callback received` с `provider: "cispay"` и `sandbox: true`, а заказ останется неоплаченным (так и должно быть: тестовые платежи не засчитываются).
-4. Проверьте настоящим платежом картой от 50 ₽: заказ должен стать оплаченным, админам придёт уведомление «Карта».
-
-Если карта не появилась в корзине — в логе ищите `Payment methods unavailable` (ключ или сеть) и проверьте в кабинете, что метод «Карта» активен. Возврат делается из кабинета CisPay; частичный возврат заказ не меняет, отметьте его вручную.
+4. Если СБП через CisPay не отображается после расчёта цены пополнения, проверьте статус магазина и метода СБП в кабинете. Ошибки запроса доступности записываются как `Payment methods unavailable`.
 
 ### Проверка магазина платёжным сервисом
 
@@ -271,7 +269,7 @@ docker compose start app
 | Сертификат не выпускается, браузер ругается на HTTPS | `docker compose logs caddy`. Проверьте `dig +short <домен>`, AAAA-запись, открыты ли 80/443 у провайдера. После нескольких неудач Let's Encrypt временно блокирует выпуск — исправьте причину и подождите час |
 | Mini App не открывается в Telegram | Откройте `https://<домен>` в браузере. Если домен меняли — `docker compose up -d`, затем перезапустите Telegram |
 | Бот молчит, в логе `409 Conflict` | Этот же токен запущен где-то ещё (локально или вторая копия). Для разработки нужен отдельный бот |
-| Платёж прошёл, заказ не оплачен | `docker compose logs app \| grep -i "payment callback"`. СБП: проверьте Callback URLs в кабинете Platega и повторите отправку оттуда. Карта: проверьте webhook_url в кабинете CisPay; `Rejected payment callback` с `provider: "cispay"` значит, что `CISPAY_API_KEY` не совпадает с ключом магазина |
+| Платёж прошёл, заказ не оплачен | `docker compose logs app \| grep -i "payment callback"`. Для заказа приложения проверьте Callback URLs в кабинете Platega. Для пополнения проверьте URL вебхука в кабинете CisPay и соответствие `CISPAY_API_KEY` ключу магазина |
 | Сборка падает с `Killed` / `exit code 137` | Не хватило памяти — добавьте swap (шаг 2) |
 
 Сервис `app` нельзя масштабировать (`--scale app=2`): бот работает через long polling, и две копии с одним токеном мешают друг другу.

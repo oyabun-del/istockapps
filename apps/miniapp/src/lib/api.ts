@@ -18,6 +18,7 @@ import type {
   MeDto,
   OrderDto,
   PaymentMethodDto,
+  DigitalPaymentMethodDto,
   PromoCheckDto,
   SubscriptionDto,
 } from '@istock/shared';
@@ -82,6 +83,7 @@ export const api = {
   apps: (query: CatalogQuery) => request<AppDto[]>('GET', `/catalog/apps${toQuery(query)}`),
   app: (appId: string) => request<AppDto>('GET', `/catalog/apps/${encodeURIComponent(appId)}`),
   paymentMethods: () => request<PaymentMethodDto[]>('GET', '/payment-methods'),
+  digitalPaymentMethods: () => request<DigitalPaymentMethodDto[]>('GET', '/digital/payment-methods'),
   checkout: () => request<CheckoutDto>('GET', '/checkout'),
   checkPromo: (code: string) => request<PromoCheckDto>('POST', '/promo/check', { code }),
   digitalCatalog: () => request<DigitalCatalogDto>('GET', '/digital'),

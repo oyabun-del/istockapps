@@ -19,6 +19,7 @@ type PaymentMethodMeta = { label: string; payLabel: string; icon: IconName; icon
 
 export const PAYMENT_METHOD_META: Record<PaymentMethod, PaymentMethodMeta> = {
   SBP: { label: 'СБП', payLabel: 'Оплатить через СБП', icon: 'qr_code_2', iconClass: 'text-secondary' },
+  CISPAY_SBP: { label: 'СБП через CisPay', payLabel: 'Оплатить через СБП', icon: 'qr_code_2', iconClass: 'text-secondary' },
   CARD: { label: 'Карта РФ', payLabel: 'Оплатить картой', icon: 'credit_card', iconClass: 'text-primary' },
   CRYPTO: { label: 'USDT', payLabel: 'Оплатить в USDT', icon: 'currency_bitcoin', iconClass: 'text-success' },
   PROMO: { label: 'Промокод', payLabel: 'Получить бесплатно', icon: 'sell', iconClass: 'text-success' },
@@ -26,7 +27,9 @@ export const PAYMENT_METHOD_META: Record<PaymentMethod, PaymentMethodMeta> = {
 };
 
 /** The payment service whose page takes each method's payment. */
-export const PAYMENT_PROCESSORS: Record<ActivePaymentMethod, string> = { SBP: 'Platega', CARD: 'CisPay', XTR: 'Telegram' };
+export const PAYMENT_PROCESSORS: Record<ActivePaymentMethod | 'CARD' | 'CISPAY_SBP', string> = {
+  SBP: 'Platega', CISPAY_SBP: 'CisPay', CARD: 'CisPay', XTR: 'Telegram',
+};
 
 /** Paid for by a free promo code: there is no amount worth showing. */
 export function isFreeOrder(order: { paymentMethod: PaymentMethod }): boolean {

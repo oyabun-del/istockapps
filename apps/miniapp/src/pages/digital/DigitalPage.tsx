@@ -1,7 +1,7 @@
 import {
-  CARD_MIN_KOPECKS, formatRub, LEGAL_PATHS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN, STEAM_LOGIN_PATTERN,
+  DIGITAL_PAYMENT_METHOD, formatRub, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN, STEAM_LOGIN_PATTERN,
   STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB, TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
-  type ActivePaymentMethod, type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalPurchaseInput,
+  type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalPurchaseInput,
 } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
@@ -14,9 +14,10 @@ import { Icon } from '../../components/ui/Icon';
 import { EmptyState, ErrorState, Skeleton } from '../../components/ui/StateViews';
 import { ApiError, api, errorMessage } from '../../lib/api';
 import { queryKeys } from '../../lib/queries';
+import { PAYMENT_METHOD_META } from '../../lib/order-status';
 import type { IconName } from '../../lib/icons';
 import { CardCategoryPicker, cardRegionLabel } from './CardCategoryPicker';
-import { DigitalOfferPicker, DigitalPaymentOptions, FieldHelp, ServiceHeading } from './DigitalCheckoutUi';
+import { DigitalOfferPicker, FieldHelp, ServiceHeading } from './DigitalCheckoutUi';
 import { storefrontSections } from './storefront';
 
 const STEAM_AMOUNTS = [300, 500, 1000, 2500, 5000];
@@ -231,8 +232,6 @@ function DigitalForm({ section }: { section: Section }) {
   const [inviteUrl, setInviteUrl] = useState('');
   const [username, setUsername] = useState('');
   const [quantity, setQuantity] = useState('');
-  const [method, setMethod] = useState<ActivePaymentMethod | ''>('');
-  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [attemptedQuote, setAttemptedQuote] = useState(false);
   const steamLoginField = useRef<HTMLInputElement>(null);
   const steamAmountField = useRef<HTMLInputElement>(null);
@@ -248,7 +247,7 @@ function DigitalForm({ section }: { section: Section }) {
   const editions = useQuery({
     queryKey: ['digital-editions', appId], queryFn: () => api.digitalEditions(appId), enabled: mode === 'gift' && appId > 0,
   });
-  const methods = useQuery({ queryKey: queryKeys.paymentMethods, queryFn: api.paymentMethods });
+  const methods = useQuery({ queryKey: queryKeys.digitalPaymentMethods, queryFn: api.digitalPaymentMethods });
   const starsLimits = useQuery({
     queryKey: ['digital-stars-limits'], queryFn: api.digitalStarsLimits, enabled: mode === 'stars', staleTime: 60_000, retry: false,
   }).data;
@@ -293,7 +292,6 @@ function DigitalForm({ section }: { section: Section }) {
       if (!(error instanceof ApiError)) return;
       if (error.code === 'PAYMENT_METHOD_UNAVAILABLE') void methods.refetch();
       if (error.code !== 'PRICE_CHANGED' && error.code !== 'ORDER_AMOUNT_TOO_LARGE') return;
-      setAcceptedTerms(false);
       quote.mutate(input.purchase);
       void client.invalidateQueries({ queryKey: ['digital-cards'] });
       void client.invalidateQueries({ queryKey: ['digital-editions'] });
@@ -305,11 +303,8 @@ function DigitalForm({ section }: { section: Section }) {
     },
   });
   const currentQuote = JSON.stringify(quote.data?.purchase) === JSON.stringify(purchase) ? quote.data : undefined;
-  const availableMethods = methods.data?.filter(({ method }) => method !== 'CARD' || (currentQuote?.priceKopecks ?? 0) >= CARD_MIN_KOPECKS) ?? [];
-  const selectedMethod = availableMethods.length === 1 ? availableMethods[0] : availableMethods.find((item) => item.method === method);
-  const starRate = selectedMethod?.method === 'XTR' ? selectedMethod.kopecksPerStar : undefined;
-  const payable = currentQuote && (starRate
-    ? `${Math.ceil(currentQuote.priceKopecks / starRate)} ⭐` : formatRub(currentQuote.priceKopecks));
+  const hasCispay = methods.data?.some(({ method }) => method === DIGITAL_PAYMENT_METHOD) ?? false;
+  const payable = currentQuote && formatRub(currentQuote.priceKopecks);
   const busy = quote.isPending || create.isPending;
   const failedQuery = [cards, games, editions].find((query) => query.isError);
   const quoteErrorCode = quote.error instanceof ApiError ? quote.error.code : undefined;
@@ -323,7 +318,8 @@ function DigitalForm({ section }: { section: Section }) {
   const quantityError = quoteQuantityError ? errorMessage(quote.error) : attemptedQuote ? quantityIssue : undefined;
   const cardRegion = cardRegionLabel(categories.find(({ id }) => id === category)?.regionCode);
   const canAskForQuote = mode === 'topup' || mode === 'stars' || (mode === 'gift' ? Boolean(region) : Boolean(purchase));
-  const canChoosePayment = !methods.isPending && !methods.isError && availableMethods.length > 0;
+  const canPay = methods.isSuccess && hasCispay;
+  const paymentMethod = PAYMENT_METHOD_META[DIGITAL_PAYMENT_METHOD];
 
   useEffect(() => {
     if (!currentQuote) return;
@@ -361,7 +357,6 @@ function DigitalForm({ section }: { section: Section }) {
           return;
         }
         setAttemptedQuote(false);
-        setAcceptedTerms(false);
         create.reset();
         quote.mutate(purchase);
       }}>
@@ -580,51 +575,35 @@ function DigitalForm({ section }: { section: Section }) {
               К оплате <strong className="text-headline-lg tabular-nums text-on-surface">{payable}</strong>
             </p>
             {create.isError && <p role="alert" className="text-error">{errorMessage(create.error)}</p>}
-            {methods.isPending || (methods.isFetching && !availableMethods.length) ? (
+            {methods.isPending || (methods.isFetching && !hasCispay) ? (
               <p role="status" className="text-body-sm text-on-surface-variant">Загружаем способы оплаты…</p>
             ) : methods.isError ? (
               <ErrorState message={errorMessage(methods.error)} onRetry={() => void methods.refetch()} />
-            ) : !availableMethods.length ? (
+            ) : !hasCispay ? (
               <div className="flex flex-col items-start gap-2">
                 <p role="status" className="text-body-sm text-on-surface-variant">
-                  {methods.data?.some(({ method }) => method === 'CARD')
-                    ? `Картой можно платить от ${formatRub(CARD_MIN_KOPECKS)}. Измените сумму или выберите другой товар.`
-                    : 'Способы оплаты сейчас недоступны. Попробуйте загрузить их снова.'}
+                  Оплата через CisPay сейчас недоступна.
                 </p>
                 <Button variant="secondary" icon="refresh" onClick={() => void methods.refetch()}>
-                  Обновить способы оплаты
+                  Проверить доступность оплаты
                 </Button>
               </div>
             ) : (
-              <>
-                <DigitalPaymentOptions methods={availableMethods.map((item) => item.method)} selected={selectedMethod?.method}
-                  onSelect={(nextMethod) => { setMethod(nextMethod); setAcceptedTerms(false); }} />
-                {selectedMethod?.method === 'XTR' && (
-                  <div className="flex flex-wrap items-center gap-x-3">
-                    <label className="flex min-h-11 flex-1 items-center gap-2 text-body-sm">
-                      <input type="checkbox" className="size-6 shrink-0 accent-primary" checked={acceptedTerms}
-                        onChange={(event) => setAcceptedTerms(event.target.checked)} />
-                      Принимаю условия покупки
-                    </label>
-                    <Link className="inline-flex min-h-11 items-center text-body-sm text-[#a8c6ff] underline"
-                      to={LEGAL_PATHS.terms}>Читать условия</Link>
-                  </div>
-                )}
-              </>
+              <p className="digital-panel flex items-center gap-2 text-label-lg">
+                <Icon name={paymentMethod.icon} className={paymentMethod.iconClass} />
+                <span>{paymentMethod.label}</span>
+              </p>
             )}
           </section>
         )}
-        {currentQuote && canChoosePayment && (
-          <div className="digital-checkout-action" data-sticky={Boolean(selectedMethod) && (selectedMethod?.method !== 'XTR' || acceptedTerms)}>
+        {currentQuote && canPay && (
+          <div className="digital-checkout-action" data-sticky="true">
             <Button size="lg" isFullWidth className="digital-checkout-button" isLoading={create.isPending}
-              disabled={!selectedMethod || (selectedMethod.method === 'XTR' && !acceptedTerms)}
-              onClick={() => {
-                if (selectedMethod) create.mutate({
-                  purchase: currentQuote.purchase,
-                  expectedTotalKopecks: currentQuote.priceKopecks,
-                  paymentMethod: selectedMethod.method,
-                });
-              }}>
+              onClick={() => create.mutate({
+                purchase: currentQuote.purchase,
+                expectedTotalKopecks: currentQuote.priceKopecks,
+                paymentMethod: DIGITAL_PAYMENT_METHOD,
+              })}>
               Выставить счёт
             </Button>
           </div>

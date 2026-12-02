@@ -159,7 +159,7 @@ describe('parseEnv', () => {
     ).toThrow(/DEV_USER_ID is allowed only/);
   });
 
-  describe('CisPay card payments', () => {
+  describe('CisPay SBP payments', () => {
     const PLATEGA = {
       PAYMENT_PROVIDER: 'platega',
       PLATEGA_MERCHANT_ID: '0192a4b8-0000-7000-8000-000000000001',
@@ -182,6 +182,11 @@ describe('parseEnv', () => {
 
     it('is refused with mock payments', () => {
       expect(() => parseEnv({ ...BASE, ...CISPAY })).toThrow(/only with real payments/);
+    });
+
+    it('can be configured while the app cart uses Stars without Platega', () => {
+      expect(parseEnv({ ...BASE, ...CISPAY, PAYMENT_PROVIDER: 'stars', TELEGRAM_STARS_KOPECKS_PER_STAR: '100' }))
+        .toMatchObject({ PAYMENT_PROVIDER: 'stars', CISPAY_SHOP_ID: CISPAY.CISPAY_SHOP_ID });
     });
   });
 

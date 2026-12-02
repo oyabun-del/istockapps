@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import type { PaymentMethod } from '@istock/shared';
+import { DIGITAL_PAYMENT_METHOD, type PaymentMethod } from '@istock/shared';
 import { z } from 'zod';
 import {
   PaymentProviderError,
@@ -92,26 +92,26 @@ export class CispayProvider implements PaymentProvider {
     this.now = config.now ?? Date.now;
   }
 
-  /** Card only, and only while the store and its card method are active. */
+  /** Offer SBP while the store and its SBP method are active. */
   async listMethods(): Promise<PaymentMethod[]> {
     if (this.methodsCache && this.methodsCache.expiresAt > this.now()) return this.methodsCache.methods;
     const body = capabilitiesSchema.parse(await this.request('GET', '/store/capabilities'));
-    const isCardActive =
-      body.is_active && body.payment_methods.some((item) => item.payment_method === 'CARD' && item.is_active);
-    const methods: PaymentMethod[] = isCardActive ? ['CARD'] : [];
+    const isSbpActive =
+      body.is_active && body.payment_methods.some((item) => item.payment_method === 'SBP' && item.is_active);
+    const methods: PaymentMethod[] = isSbpActive ? [DIGITAL_PAYMENT_METHOD] : [];
     this.methodsCache = { methods, expiresAt: this.now() + CAPABILITIES_TTL_MS };
     return methods;
   }
 
   async createPayment(input: CreatePaymentInput): Promise<CreatedPayment> {
-    if (input.method !== 'CARD') throw new PaymentProviderError(`CisPay: unsupported method ${input.method}`);
+    if (input.method !== DIGITAL_PAYMENT_METHOD) throw new PaymentProviderError(`CisPay: unsupported method ${input.method}`);
     const body = createdPaymentSchema.parse(
       await this.request('POST', '/payments', {
         amount: input.amountKopecks,
         currency: RUB,
         // Unique per shop: a second payment for the same order_id is refused, which is what we want.
         order_id: input.orderId,
-        payment_method: 'CARD',
+        payment_method: 'SBP',
         customer_id: input.customerId.slice(0, CUSTOMER_ID_MAX),
         redirect_success_url: input.successUrl,
         redirect_fail_url: input.failUrl,

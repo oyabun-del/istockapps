@@ -48,11 +48,11 @@ describe('order status helpers', () => {
 });
 
 describe('request schemas', () => {
-  it('accepts only SBP and card for new orders', () => {
-    for (const paymentMethod of ['SBP', 'CARD']) {
+  it('accepts only Platega SBP and Stars for new app orders', () => {
+    for (const paymentMethod of ['SBP', 'XTR']) {
       expect(createOrderSchema.safeParse({ appIds: ['sber'], paymentMethod }).success).toBe(true);
     }
-    for (const paymentMethod of ['CRYPTO', 'PROMO', 'TPAY']) {
+    for (const paymentMethod of ['CISPAY_SBP', 'CARD', 'CRYPTO', 'PROMO', 'TPAY']) {
       expect(createOrderSchema.safeParse({ appIds: ['sber'], paymentMethod }).success).toBe(false);
     }
   });

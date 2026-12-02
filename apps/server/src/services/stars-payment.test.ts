@@ -69,11 +69,15 @@ it('reserves one checkout and sends one video when the verified charge arrives t
   expect(stats).toMatchObject({ revenueKopecks: 0, revenueStars: payment.amount, starsOrders: 1 });
 });
 
-it('queues digital fulfillment after receipt and refunds a reviewed order without sending an installation video', async () => {
+it('settles and refunds a legacy digital Stars invoice without sending an installation video', async () => {
   const { ctx, orders, send, refund } = setup();
-  const order = await orders.createDigitalOrder(BUYER, { kind: 'stars', username: '@receiver', quantity: 50 }, {
-    appId: 'digital-test', appName: '50 Stars', appIconUrl: '', priceKopecks: 10_000, discountKopecks: 0,
-  }, 'XTR', 10_000);
+  await ctx.repos.users.upsert(BUYER);
+  const order = await ctx.repos.orders.create({
+    paymentOrderId: 'legacy-digital-stars', userId: BUYER.id, paymentMethod: 'XTR', status: 'awaiting_payment',
+    digitalRequest: { kind: 'stars', username: '@receiver', quantity: 50 }, digitalState: 'queued',
+    items: [{ appId: 'digital-test', appName: '50 Stars', appIconUrl: '', priceKopecks: 10_000, discountKopecks: 0 }],
+    subtotalKopecks: 10_000, amountKopecks: 10_000, amountStars: 100, discountKopecks: 0,
+  });
   const payment = { userId: BUYER.id, amount: 100, currency: 'XTR', payload: order.paymentOrderId };
   await orders.receiveStarsPayment(payment, 'charge', false);
   await expect(ctx.repos.orders.findById(order.id)).resolves.toMatchObject({ status: 'paid', digitalState: 'queued' });

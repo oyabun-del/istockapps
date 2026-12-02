@@ -1,4 +1,5 @@
 import {
+  ACTIVE_PAYMENT_METHODS,
   BULK_DISCOUNT_TIERS,
   exceedsOrderLimit,
   formatRub,
@@ -28,7 +29,7 @@ import { hapticNotify, openPaymentLink } from '../../lib/telegram';
 import { CartItemRow } from './CartItemRow';
 import { DiscountProgress } from './DiscountProgress';
 import { PromoCodeField } from './PromoCodeField';
-import { methodBlocker, PaymentMethodPicker } from './PaymentMethodPicker';
+import { PaymentMethodPicker } from './PaymentMethodPicker';
 
 const PAYMENT_METHODS_STALE_MS = 5 * 60_000;
 /** Admins switch payments on and off from the bot; a cart left open should notice soon. */
@@ -222,10 +223,8 @@ export function CartPage() {
   const [isRulesAccepted, setIsRulesAccepted] = useState(false);
   const { data: me } = useMe();
   const { pricing } = cart;
-  const available = methods.data?.map((item) => item.method) ?? [];
-  const payable = pricing ? available.filter((method) => methodBlocker(method, pricing.totalKopecks) === null) : [];
-  // The buyer's choice while it can pay this cart, otherwise the first method that can.
-  const paymentMethod = chosenMethod && payable.includes(chosenMethod) ? chosenMethod : (payable[0] ?? null);
+  const available = ACTIVE_PAYMENT_METHODS.filter((method) => methods.data?.some((item) => item.method === method));
+  const paymentMethod = chosenMethod && available.includes(chosenMethod) ? chosenMethod : (available[0] ?? null);
   const starsRate = methods.data?.find(({ method }) => method === 'XTR')?.kopecksPerStar;
   const starsTotal = paymentMethod === 'XTR' && starsRate && pricing ? Math.ceil(pricing.totalKopecks / starsRate) : undefined;
   const isEmpty = cart.ids.length === 0;
@@ -317,7 +316,6 @@ export function CartPage() {
               methods={available}
               selected={paymentMethod}
               onSelect={setChosenMethod}
-              totalKopecks={pricing.totalKopecks}
               isLoading={methods.isPending}
               error={methods.isError ? errorMessage(methods.error) : null}
             />

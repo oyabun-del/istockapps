@@ -20,7 +20,7 @@ function setup() {
   const router = new PaymentRouter(
     [
       { name: 'platega', methods: ['SBP'], provider: sbp },
-      { name: 'cispay', methods: ['CARD'], provider: card },
+      { name: 'cispay', methods: ['CISPAY_SBP', 'CARD'], provider: card },
     ],
     silentLogger,
   );
@@ -32,11 +32,11 @@ describe('PaymentRouter', () => {
     const { sbp, card, router } = setup();
 
     const sbpPayment = await router.createPayment(INPUT);
-    const cardPayment = await router.createPayment({ ...INPUT, orderId: 'ord-2', method: 'CARD' });
+    const cardPayment = await router.createPayment({ ...INPUT, orderId: 'ord-2', method: 'CISPAY_SBP' });
 
     expect(sbpPayment.paymentUrl).toContain('sbp.example.com');
     expect(cardPayment.paymentUrl).toContain('card.example.com');
-    expect((await router.getPayment(cardPayment.paymentId, 'CARD')).orderId).toBe('ord-2');
+    expect((await router.getPayment(cardPayment.paymentId, 'CISPAY_SBP')).orderId).toBe('ord-2');
     // The SBP provider never saw the card payment.
     await expect(router.getPayment(cardPayment.paymentId, 'SBP')).rejects.toBeInstanceOf(PaymentProviderError);
     expect(await sbp.getPayment(sbpPayment.paymentId)).toBeDefined();
@@ -49,8 +49,19 @@ describe('PaymentRouter', () => {
   });
 
   it("lists each provider's own methods only", async () => {
-    // Both mocks claim SBP, CARD and CRYPTO.
-    expect(await setup().router.listMethods()).toEqual(['SBP', 'CARD']);
+    // Both mocks claim SBP and CISPAY_SBP.
+    expect(await setup().router.listMethods()).toEqual(['SBP', 'CISPAY_SBP']);
+  });
+
+  it('checks only the provider for the requested methods', async () => {
+    const { card, sbp, router } = setup();
+    const cardAvailability = vi.spyOn(card, 'listMethods').mockRejectedValue(new Error('down'));
+    const sbpAvailability = vi.spyOn(sbp, 'listMethods');
+    await expect(router.listMethods(['SBP'])).resolves.toEqual(['SBP']);
+    expect(cardAvailability).not.toHaveBeenCalled();
+    sbpAvailability.mockClear();
+    await expect(router.listMethods(['CISPAY_SBP'])).rejects.toBeInstanceOf(PaymentProviderError);
+    expect(sbpAvailability).not.toHaveBeenCalled();
   });
 
   it('keeps the methods of a working provider when another one is down', async () => {

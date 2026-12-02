@@ -1,8 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
-  ACTIVE_PAYMENT_METHODS,
   calculateCartPricing,
-  CARD_MIN_KOPECKS,
+  DIGITAL_PAYMENT_METHOD,
   exceedsOrderLimit,
   formatRub,
   MAX_ORDER_TOTAL_KOPECKS,
@@ -127,12 +126,24 @@ export class OrderService {
     const stars = this.deps.stars;
     if (stars && this.deps.acceptSandboxPayments) return ['XTR'];
     try {
-      const methods = await this.deps.payments.listMethods();
-      if (stars) return methods.includes('SBP') ? ['SBP', 'XTR'] : ['XTR'];
-      return ACTIVE_PAYMENT_METHODS.filter((method) => method !== 'XTR' && methods.includes(method));
+      const methods: ActivePaymentMethod[] = await this.isRubleMethodAvailable('SBP') ? ['SBP'] : [];
+      if (stars) methods.push('XTR');
+      return methods;
+    } catch (error) {
+      if (!stars) throw error;
+      return ['XTR'];
+    }
+  }
+
+  async listDigitalPaymentMethods(): Promise<(typeof DIGITAL_PAYMENT_METHOD)[]> {
+    return await this.isRubleMethodAvailable(DIGITAL_PAYMENT_METHOD) ? [DIGITAL_PAYMENT_METHOD] : [];
+  }
+
+  private async isRubleMethodAvailable(method: 'SBP' | typeof DIGITAL_PAYMENT_METHOD): Promise<boolean> {
+    try {
+      return (await this.deps.payments.listMethods([method])).includes(method);
     } catch (error: unknown) {
-      this.deps.logger.error({ err: getErrorMessage(error) }, 'Failed to load payment methods');
-      if (stars) return ['XTR'];
+      this.deps.logger.error({ method, err: getErrorMessage(error) }, 'Failed to load payment methods');
       throw new AppError('PAYMENT_PROVIDER_ERROR', 'Платёжный сервис временно недоступен', { cause: error });
     }
   }
@@ -165,13 +176,6 @@ export class OrderService {
     if (!methods.includes(input.paymentMethod)) {
       throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Этот способ оплаты сейчас недоступен');
     }
-    if (input.paymentMethod === 'CARD' && pricing.totalKopecks < CARD_MIN_KOPECKS) {
-      throw new AppError(
-        'PAYMENT_METHOD_UNAVAILABLE',
-        `Картой можно оплатить заказ от ${formatRub(CARD_MIN_KOPECKS)}. Выберите СБП.`,
-      );
-    }
-
     await repos.users.upsert(user);
 
     return this.checkoutLocks.run(user.id, async () => {
@@ -197,7 +201,7 @@ export class OrderService {
   /** One payable digital product and one invoice. A supplier order can only start after payment. */
   async createDigitalOrder(
     user: User, purchase: FazerPurchase, item: NewOrder['items'][number],
-    method: ActivePaymentMethod, expectedTotalKopecks: number,
+    method: typeof DIGITAL_PAYMENT_METHOD, expectedTotalKopecks: number,
   ): Promise<Order> {
     await this.deps.checkout.authorize(undefined);
     const total = item.priceKopecks;
@@ -207,7 +211,7 @@ export class OrderService {
     if (!Number.isSafeInteger(total) || total <= 0 || exceedsOrderLimit(total)) {
       throw new AppError('ORDER_AMOUNT_TOO_LARGE', 'Эту сумму нельзя оплатить в одном заказе.');
     }
-    if (!(await this.listPaymentMethods()).includes(method) || (method === 'CARD' && total < CARD_MIN_KOPECKS)) {
+    if (method !== DIGITAL_PAYMENT_METHOD || !(await this.listDigitalPaymentMethods()).includes(method)) {
       throw new AppError('PAYMENT_METHOD_UNAVAILABLE', 'Этот способ оплаты недоступен для заказа.');
     }
     const { repos } = this.deps;
@@ -219,12 +223,12 @@ export class OrderService {
         const reusable = await this.reusablePendingOrder(pending, method, total);
         if (reusable) return reusable;
       }
-      const order = await repos.orders.create(this.withStars({
+      const order = await repos.orders.create({
         paymentOrderId: randomUUID(), userId: user.id, items: [item],
         digitalRequest: purchase, digitalState: 'queued',
         subtotalKopecks: total, amountKopecks: total, discountKopecks: 0,
         paymentMethod: method, status: 'awaiting_payment',
-      }));
+      });
       await this.recordEvent(order.id, 'created', { method, digitalKind: purchase.kind });
       return this.openPayment(order, user);
     });
@@ -288,7 +292,7 @@ export class OrderService {
   /** Reuses a fresh unpaid invoice only if the provider still considers it payable. */
   private async reusablePendingOrder(
     pending: Order | null,
-    method: ActivePaymentMethod,
+    method: ActivePaymentMethod | typeof DIGITAL_PAYMENT_METHOD,
     totalKopecks: number,
   ): Promise<Order | null> {
     if (!pending || pending.paymentMethod !== method || pending.amountKopecks !== totalKopecks) return null;

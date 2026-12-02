@@ -1,7 +1,8 @@
 import {
-  ACTIVE_PAYMENT_METHODS, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN,
+  DIGITAL_PAYMENT_METHOD, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN,
   STEAM_LOGIN_PATTERN, STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
   TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
+  type DigitalPaymentMethodDto,
 } from '@istock/shared';
 import { orderIdParamSchema } from '@istock/shared/schemas';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -43,7 +44,7 @@ const quoteInput = z.object({ purchase });
 const checkoutInput = z.object({
   purchase,
   expectedTotalKopecks: z.number().int().positive().max(MAX_ORDER_TOTAL_KOPECKS),
-  paymentMethod: z.enum(ACTIVE_PAYMENT_METHODS),
+  paymentMethod: z.literal(DIGITAL_PAYMENT_METHOD),
 });
 const limitPerBuyer = {
   max: 10, timeWindow: '1 minute', hook: 'preHandler' as const,
@@ -82,6 +83,12 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
   app.get('/digital', async () => ok({
     enabled: Boolean(digital?.shop?.kinds.length), kinds: digital?.shop?.kinds ?? [], categories: await digital?.shop?.categories() ?? [],
   }));
+  app.get('/digital/payment-methods', async (_request, reply) => {
+    const methods = await deps.orders.listDigitalPaymentMethods();
+    const dto: DigitalPaymentMethodDto[] = methods.map((method) => ({ method }));
+    reply.header('cache-control', 'no-store');
+    return ok(dto);
+  });
   app.get('/digital/stars/limits', limited, async () => ok(await providerCall(() => requireShop(digital).starsLimits())));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);

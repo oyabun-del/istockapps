@@ -29,7 +29,7 @@ it('filters storefront groups and keeps the selected filter on return', async ()
     categories: [roblox],
   });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([]);
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
 
   await userEvent.click(await screen.findByRole('button', { name: 'Подарочные карты' }));
@@ -47,7 +47,7 @@ it('keeps PlayStation and Roblox in distinct storefront sections', async () => {
     { id: 'playstation_tr', name: 'PlayStation (TR)', section: 'playstation', regionCode: 'TR' },
   ] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([]);
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'XTR', kopecksPerStar: 100 }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
   await userEvent.click(await screen.findByRole('link', { name: 'PlayStation' }));
   const region = screen.getByRole('group', { name: 'Регион аккаунта' });
@@ -70,7 +70,7 @@ it('groups regional card types, searches by country, and quotes only the newly s
   ] });
   const offers = vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'same-sku', name: 'Номинал', priceKopecks: 10_000 }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'iTunes Gift Card · Номинал', priceKopecks: 10_000 });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   const user = userEvent.setup();
   renderWithProviders(<DigitalPage />, { route: '/digital?service=app-store', path: '/digital' });
 
@@ -94,10 +94,11 @@ it('groups regional card types, searches by country, and quotes only the newly s
 
 it('shows a server quote before creating a gift-card invoice', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [pubg] });
-  vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 10_000 }]);
-  vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'PUBG Mobile · 60 UC', priceKopecks: 10_000 });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
-  const create = vi.spyOn(api, 'digitalOrder').mockResolvedValue(makeOrder());
+  vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 4900 }]);
+  vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'PUBG Mobile · 60 UC', priceKopecks: 4900 });
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
+  const create = vi.spyOn(api, 'digitalOrder').mockResolvedValue(makeOrder({ paymentMethod: 'CISPAY_SBP' }));
+  const appMethods = vi.spyOn(api, 'paymentMethods');
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
 
   await userEvent.click(await screen.findByRole('link', { name: 'PUBG' }));
@@ -107,20 +108,21 @@ it('shows a server quote before creating a gift-card invoice', async () => {
   expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent('Версия игры — PUBG Mobile');
   expect(screen.getByText(/Цена подтверждена/)).toBeInTheDocument();
   expect(create).not.toHaveBeenCalled();
+  expect(appMethods).not.toHaveBeenCalled();
   expect(await screen.findByText('СБП через CisPay')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
   expect(await screen.findByTestId('navigated')).toBeInTheDocument();
   expect(create).toHaveBeenCalledWith({
     purchase: { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' },
     paymentMethod: 'CISPAY_SBP',
-    expectedTotalKopecks: 10_000,
+    expectedTotalKopecks: 4900,
   });
 });
 
 it('refreshes a stale price and asks the buyer to approve the new total', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [roblox] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'sku', name: '100 Robux', priceKopecks: 10_000 }]);
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   vi.spyOn(api, 'digitalQuote')
     .mockResolvedValueOnce({ name: 'Roblox · 100 Robux', priceKopecks: 10_000 })
     .mockResolvedValueOnce({ name: 'Roblox · 100 Robux', priceKopecks: 12_500 });
@@ -132,7 +134,7 @@ it('refreshes a stale price and asks the buyer to approve the new total', async 
   await userEvent.click(screen.getByRole('button', { name: 'Россия' }));
   await userEvent.click(await screen.findByRole('radio', { name: /100 Robux/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  expect(await screen.findByRole('radio', { name: 'СБП' })).toBeChecked();
+  expect(await screen.findByText('СБП через CisPay')).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Выставить счёт' }));
   await waitFor(() => expect(screen.getByRole('region', { name: 'Итого' })).toHaveTextContent(/К оплате 125/));
   expect(create).toHaveBeenCalledTimes(1);
@@ -143,7 +145,7 @@ it('refreshes a stale price and asks the buyer to approve the new total', async 
 
 it('quotes a Steam deposit for the entered login and separates the deposit from the total', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card', 'topup'], categories: [] });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Пополнение Steam · 100.00 ₽', priceKopecks: 11_000 });
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
 
@@ -170,7 +172,7 @@ it('quotes a Steam deposit for the entered login and separates the deposit from 
 
 it('quotes an edition only for a region returned by the supplier and shows its recipient', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card', 'gift'], categories: [] });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'CARD' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   vi.spyOn(api, 'digitalGames').mockResolvedValue([{ appid: 42, name: 'Test game' }]);
   vi.spyOn(api, 'digitalEditions').mockResolvedValue([{ subId: 17, name: 'Standard', regions: [{ region: 'KZ', priceKopecks: 10_000 }] }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Test game · Steam Gift (KZ)', priceKopecks: 10_000 });
@@ -196,10 +198,10 @@ it('quotes an edition only for a region returned by the supplier and shows its r
   expect(quote).toHaveBeenCalledWith({ kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' });
 });
 
-it('shows delivered Stars separately from the native invoice amount', async () => {
+it('shows delivered Stars separately from the CisPay total in rubles', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
   vi.spyOn(api, 'digitalStarsLimits').mockResolvedValue({ minQuantity: 50, maxQuantity: 300 });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }, { method: 'XTR', kopecksPerStar: 100 }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 50 ⭐', priceKopecks: 9901 });
   renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
   await userEvent.click(await screen.findByRole('link', { name: 'Telegram Stars' }));
@@ -211,11 +213,10 @@ it('shows delivered Stars separately from the native invoice amount', async () =
   await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
   expect(await screen.findByText('Telegram Stars · 50 ⭐')).toBeInTheDocument();
   const summary = screen.getByRole('region', { name: 'Итого' });
-  await userEvent.click(within(summary).getByRole('radio', { name: 'Telegram Stars' }));
   expect(summary).toHaveTextContent('К зачислению — 50 Stars');
-  expect(summary).toHaveTextContent('К оплате 100 ⭐');
-  await userEvent.click(within(summary).getByRole('radio', { name: 'СБП' }));
   expect(summary).toHaveTextContent(/К оплате .*₽/);
+  expect(await within(summary).findByText('СБП через CisPay')).toBeVisible();
+  expect(within(summary).queryByRole('radio', { name: 'Telegram Stars' })).not.toBeInTheDocument();
   expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@receiver', quantity: 50 });
   await userEvent.type(recipient, '2');
   expect(screen.queryByRole('region', { name: 'Итого' })).not.toBeInTheDocument();
@@ -224,7 +225,7 @@ it('shows delivered Stars separately from the native invoice amount', async () =
 it('allows manual Stars orders when supplier limits cannot be loaded and identifies invalid recipients', async () => {
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
   vi.spyOn(api, 'digitalStarsLimits').mockRejectedValue(new ApiError('CATALOG_PROVIDER_ERROR', 'Недоступно', 502));
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 125 ⭐', priceKopecks: 10_000 });
   const user = userEvent.setup();
   renderWithProviders(<DigitalPage />, { route: '/digital?service=telegram-stars', path: '/digital' });
@@ -246,19 +247,17 @@ it('explains unavailable payment and reuses the quote when a method returns', as
   vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [pubg] });
   vi.spyOn(api, 'digitalCards').mockResolvedValue([{ id: 'uc60', name: '60 UC', priceKopecks: 10_000 }]);
   const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'PUBG Mobile · 60 UC', priceKopecks: 10_000 });
-  vi.spyOn(api, 'paymentMethods').mockResolvedValueOnce([]).mockResolvedValue([{ method: 'XTR', kopecksPerStar: 100 }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValueOnce([]).mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   const user = userEvent.setup();
   renderWithProviders(<DigitalPage />, { route: '/digital?service=pubg', path: '/digital' });
 
   await user.click(await screen.findByRole('radio', { name: /60 UC/ }));
   await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  expect(await screen.findByText(/Способы оплаты сейчас недоступны/)).toBeVisible();
+  expect(await screen.findByText('Оплата через CisPay сейчас недоступна.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Выставить счёт' })).not.toBeInTheDocument();
-  await user.click(screen.getByRole('button', { name: 'Обновить способы оплаты' }));
-  expect(await screen.findByRole('radio', { name: 'Telegram Stars' })).toBeChecked();
+  await user.click(screen.getByRole('button', { name: 'Проверить доступность оплаты' }));
+  expect(await screen.findByText('СБП через CisPay')).toBeVisible();
   const invoice = screen.getByRole('button', { name: 'Выставить счёт' });
-  expect(invoice).toBeDisabled();
-  await user.click(screen.getByRole('checkbox', { name: 'Принимаю условия покупки' }));
   expect(invoice).toBeEnabled();
   expect(quote).toHaveBeenCalledTimes(1);
 });
@@ -270,7 +269,7 @@ it('names both PUBG games in the selector and clears the old package on a switch
   vi.spyOn(api, 'digitalCards').mockImplementation(async (id) => [{
     id: 'same-sku', name: id === pubg.id ? '60 UC' : '500 G-Coin', priceKopecks: 10_000,
   }]);
-  vi.spyOn(api, 'paymentMethods').mockResolvedValue([{ method: 'SBP' }]);
+  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
   renderWithProviders(<DigitalPage />, { route: '/digital?service=pubg', path: '/digital' });
 
   await userEvent.click(await screen.findByRole('radio', { name: /60 UC/ }));

@@ -182,7 +182,10 @@ describe('digital checkout through HTTP', () => {
       { category_id: 'category_jp', name: 'Apple Gift Card | JP' },
     ]);
     starsRate.mockReset().mockResolvedValue({ price_per_star: '0.02', min_amount: 50, max_amount: 125_000 });
-    const shop = new DigitalShop({ cardCategories, cards, games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn() },
+    const shop = new DigitalShop({
+      cardCategories, cards, games: vi.fn(), canRefill: vi.fn().mockResolvedValue(true), rubRate: vi.fn().mockResolvedValue(100),
+      editions: vi.fn().mockResolvedValue([{ sub_id: 17, name: 'Standard', regions: [{ region: 'KZ', price: '1' }] }]),
+    },
       100, 0, ['card', 'topup', 'gift', 'stars'], starsRate);
     app = await buildApp(baseDeps({ digital: {
       shop,
@@ -225,6 +228,31 @@ describe('digital checkout through HTTP', () => {
       payload: { purchase, paymentMethod, expectedTotalKopecks: 10_000 },
     });
     expect(response.json()).toMatchObject({ success: false });
+    expect(await ctx.orders.listOrders(BUYER.id)).toHaveLength(0);
+  });
+
+  it.each([
+    { kind: 'topup', steamLogin: 'buyer', amount: '100.00' },
+    { kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' },
+    { kind: 'stars', username: '@receiver', quantity: 50 },
+  ])('opens a CisPay invoice for $kind', async (purchase) => {
+    const response = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
+      payload: { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 10_000 },
+    });
+    expect(response.json()).toMatchObject({ success: true, data: {
+      paymentMethod: 'CISPAY_SBP', status: 'awaiting_payment', digital: { kind: purchase.kind },
+    } });
+  });
+
+  it('refuses to create a digital invoice when CisPay is disabled', async () => {
+    vi.spyOn(ctx.payments, 'listMethods').mockResolvedValue(['SBP', 'XTR']);
+    const headers = authHeader();
+    const methods = await app.inject({ method: 'GET', url: '/api/digital/payment-methods', headers });
+    expect(methods.json().data).toEqual([]);
+    const order = await app.inject({ method: 'POST', url: '/api/digital/orders', headers,
+      payload: { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 10_000 },
+    });
+    expect(order.json().error.code).toBe('PAYMENT_METHOD_UNAVAILABLE');
     expect(await ctx.orders.listOrders(BUYER.id)).toHaveLength(0);
   });
 
@@ -757,22 +785,23 @@ describe('Platega callback', () => {
 describe('CisPay callback alongside Platega', () => {
   const CISPAY_SHOP_ID = '0192a4b8-0000-7000-8000-0000000000c1';
   const CISPAY_KEY = 'cis_sec_test_key';
-  const CARD_PAYMENT_ID = '0192a4b8-0000-7000-8000-0000000000aa';
+  const CISPAY_PAYMENT_ID = '0192a4b8-0000-7000-8000-0000000000aa';
   const CONTENT_TYPE = 'application/json; charset=utf-8';
+  const paymentUrl = 'https://pay.cispay.app/p/1';
+  const purchase = { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' };
 
-  /** Platega takes SBP and CisPay cards, as in production; `cardStatus` is what CisPay's status API answers. */
-  async function appWithBoth(cardStatus: { status: string; is_sandbox?: boolean } = { status: 'PAID' }) {
+  async function appWithBoth(status: { status: string; is_sandbox?: boolean } = { status: 'PAID' }, legacyCard = false) {
     let invoiceOrderId = '';
     const cispayFetch = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
       if (init?.method === 'POST') {
         invoiceOrderId = (JSON.parse(String(init.body)) as { order_id: string }).order_id;
-        return new Response(JSON.stringify({ id: CARD_PAYMENT_ID, payment_url: 'https://pay.cispay.app/p/1' }), { status: 201 });
+        return new Response(JSON.stringify({ id: CISPAY_PAYMENT_ID, payment_url: paymentUrl }), { status: 201 });
       }
       if (String(url).includes('/store/capabilities')) {
-        return new Response(JSON.stringify({ is_active: true, payment_methods: [{ payment_method: 'CARD', is_active: true }] }));
+        return new Response(JSON.stringify({ is_active: true, payment_methods: [{ payment_method: 'SBP', is_active: true }] }));
       }
-      const state = { id: CARD_PAYMENT_ID, order_id: invoiceOrderId, currency: 'RUB', amount: 34900, is_sandbox: false };
-      return new Response(JSON.stringify({ ...state, ...cardStatus }));
+      const state = { id: CISPAY_PAYMENT_ID, order_id: invoiceOrderId, currency: 'RUB', amount: 34900, is_sandbox: false };
+      return new Response(JSON.stringify({ ...state, ...status }));
     });
     const platega = new PlategaProvider({
       apiUrl: 'https://app.platega.io',
@@ -783,7 +812,7 @@ describe('CisPay callback alongside Platega', () => {
     const cispay = new CispayProvider({ apiUrl: 'https://api.cispay.app', shopId: CISPAY_SHOP_ID, apiKey: CISPAY_KEY, fetchFn: cispayFetch });
     const routes: PaymentRoute[] = [
       { name: 'platega', methods: ['SBP'], provider: platega },
-      { name: 'cispay', methods: ['CARD'], provider: cispay },
+      { name: 'cispay', methods: ['CISPAY_SBP', 'CARD'], provider: cispay },
     ];
     const orders = new OrderService({
       repos: ctx.repos,
@@ -796,28 +825,66 @@ describe('CisPay callback alongside Platega', () => {
       acceptSandboxPayments: false,
       now: ctx.clock.now,
     });
-    const order = await orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'CARD' });
+    const shop = new DigitalShop({
+      cardCategories: vi.fn().mockResolvedValue([{ category_id: 'pubg_mobile', name: 'PUBG Mobile' }]),
+      cards: vi.fn().mockResolvedValue([{ card_id: 'uc60', name: '60 UC', price_usd: '3.49' }]),
+      games: vi.fn(), editions: vi.fn(), canRefill: vi.fn(), rubRate: vi.fn(),
+    }, 100, 0);
     await app.close();
-    app = await buildApp(baseDeps({ paymentWebhooks: routes, mockPayments: undefined, orders }));
-    return { order };
+    app = await buildApp(baseDeps({ paymentWebhooks: routes, mockPayments: undefined, orders,
+      digital: { shop, readCodes: vi.fn() },
+    }));
+    if (legacyCard) {
+      await ctx.repos.users.upsert(BUYER);
+      invoiceOrderId = 'legacy-card-invoice';
+      const order = await ctx.repos.orders.create({
+        paymentOrderId: invoiceOrderId, userId: BUYER.id, paymentMethod: 'CARD', status: 'awaiting_payment',
+        items: [{ appId: 'sberbank', appName: 'СберБанк Онлайн', appIconUrl: '', priceKopecks: 34900, discountKopecks: 0 }],
+        amountKopecks: 34900, subtotalKopecks: 34900, discountKopecks: 0,
+      });
+      return { order: await ctx.repos.orders.update(order.id, { paymentId: CISPAY_PAYMENT_ID, paymentUrl }), cispayFetch };
+    }
+    const created = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
+      payload: { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 34900 },
+    });
+    expect(created.statusCode).toBe(200);
+    const order = await ctx.repos.orders.findById(created.json().data.id);
+    if (!order) throw new Error('Expected a persisted digital invoice');
+    return { order, cispayFetch };
   }
 
-  function signedCallback(paymentOrderId: string, status = 'PAID', key = CISPAY_KEY) {
-    const payload = JSON.stringify({ id: CARD_PAYMENT_ID, order_id: paymentOrderId, payment_method: 'CARD', status, amount: 34900, currency: 'RUB', is_sandbox: false });
+  function signedCallback(paymentOrderId: string, status = 'PAID', key = CISPAY_KEY, method = 'SBP') {
+    const payload = JSON.stringify({ id: CISPAY_PAYMENT_ID, order_id: paymentOrderId, payment_method: method, status, amount: 34900, currency: 'RUB', is_sandbox: false });
     return { payload, headers: { 'content-type': CONTENT_TYPE, 'x-signature': createHmac('sha256', key).update(payload).digest('hex') } };
   }
 
-  it('opens the card invoice at CisPay', async () => {
-    const { order } = await appWithBoth();
-    expect(order).toMatchObject({ paymentMethod: 'CARD', paymentId: CARD_PAYMENT_ID, paymentUrl: 'https://pay.cispay.app/p/1' });
+  it('opens a digital SBP invoice at CisPay and lists only Platega in the app cart', async () => {
+    const { order, cispayFetch } = await appWithBoth();
+    expect(order).toMatchObject({ paymentMethod: 'CISPAY_SBP', paymentId: CISPAY_PAYMENT_ID, paymentUrl });
+    const invoice = cispayFetch.mock.calls.find(([, init]) => init?.method === 'POST');
+    expect(JSON.parse(String(invoice?.[1]?.body))).toMatchObject({ payment_method: 'SBP', amount: 34900 });
+    cispayFetch.mockClear();
+    const response = await app.inject({ method: 'GET', url: '/api/payment-methods', headers: authHeader() });
+    expect(response.json().data).toEqual([{ method: 'SBP' }]);
+    expect(cispayFetch).not.toHaveBeenCalled();
   });
 
-  it('marks a card order paid on a signed callback confirmed by the status API', async () => {
+  it('marks a digital SBP order paid once on signed callbacks confirmed by the status API', async () => {
     const { order } = await appWithBoth();
     const response = await app.inject({ method: 'POST', url: '/webhooks/cispay', ...signedCallback(order.paymentOrderId) });
 
     expect(response.statusCode).toBe(200);
-    expect((await ctx.repos.orders.findById(order.id))?.status).toBe('paid');
+    expect(await ctx.repos.orders.findById(order.id)).toMatchObject({ status: 'paid', digitalState: 'queued' });
+    const notifications = ctx.sender.sent.length;
+    await app.inject({ method: 'POST', url: '/webhooks/cispay', ...signedCallback(order.paymentOrderId) });
+    expect(ctx.sender.sent).toHaveLength(notifications);
+  });
+
+  it('still settles a legacy card invoice at CisPay', async () => {
+    const { order } = await appWithBoth(undefined, true);
+    const response = await app.inject({ method: 'POST', url: '/webhooks/cispay', ...signedCallback(order.paymentOrderId, 'PAID', CISPAY_KEY, 'CARD') });
+    expect(response.statusCode).toBe(200);
+    expect(await ctx.repos.orders.findById(order.id)).toMatchObject({ status: 'paid', paymentMethod: 'CARD' });
   });
 
   it('rejects a callback with a wrong signature', async () => {
@@ -828,7 +895,7 @@ describe('CisPay callback alongside Platega', () => {
     expect((await ctx.repos.orders.findById(order.id))?.status).toBe('awaiting_payment');
   });
 
-  it('does not count a sandbox card payment', async () => {
+  it('does not count a sandbox SBP payment', async () => {
     const { order } = await appWithBoth({ status: 'PAID', is_sandbox: true });
     const response = await app.inject({ method: 'POST', url: '/webhooks/cispay', ...signedCallback(order.paymentOrderId) });
 
@@ -850,13 +917,13 @@ describe('CisPay callback alongside Platega', () => {
     expect((await ctx.repos.orders.findById(order.id))?.status).toBe('awaiting_payment');
   });
 
-  it('does not let a Platega callback touch a card order', async () => {
+  it('does not let a Platega callback touch a CisPay SBP order', async () => {
     const { order } = await appWithBoth();
     const response = await app.inject({
       method: 'POST',
       url: '/webhooks/platega',
       headers: { 'x-merchantid': PLATEGA_MERCHANT_ID, 'x-secret': PLATEGA_SECRET, 'content-type': CONTENT_TYPE },
-      payload: JSON.stringify({ id: CARD_PAYMENT_ID, status: 'CONFIRMED', payload: order.paymentOrderId }),
+      payload: JSON.stringify({ id: CISPAY_PAYMENT_ID, status: 'CONFIRMED', payload: order.paymentOrderId }),
     });
 
     expect(response.statusCode).toBe(200);

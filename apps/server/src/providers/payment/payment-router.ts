@@ -18,7 +18,7 @@ export interface PaymentRoute {
   methods: readonly PaymentMethod[];
 }
 
-/** Sends each payment to the provider of its method: SBP through one service, cards through another. */
+/** Sends each payment to the provider of its method. */
 export class PaymentRouter implements PaymentGateway {
   private readonly byMethod = new Map<PaymentMethod, PaymentRoute>();
 
@@ -38,11 +38,13 @@ export class PaymentRouter implements PaymentGateway {
    * Methods enabled at their own provider. One provider being down hides only its methods;
    * the call fails only when every provider fails, so the buyer sees an outage, not "no methods".
    */
-  async listMethods(): Promise<PaymentMethod[]> {
+  async listMethods(only?: readonly PaymentMethod[]): Promise<PaymentMethod[]> {
+    const includes = (method: PaymentMethod) => only === undefined || only.includes(method);
+    const routes = this.routes.filter((route) => route.methods.some(includes));
     const results = await Promise.allSettled(
-      this.routes.map(async (route) => {
+      routes.map(async (route) => {
         const enabled = await route.provider.listMethods();
-        return enabled.filter((method) => route.methods.includes(method));
+        return enabled.filter((method) => route.methods.includes(method) && includes(method));
       }),
     );
     const methods: PaymentMethod[] = [];
@@ -53,7 +55,7 @@ export class PaymentRouter implements PaymentGateway {
         return;
       }
       failures += 1;
-      this.logger.error({ provider: this.routes[index]?.name, err: getErrorMessage(result.reason) }, 'Payment methods unavailable');
+      this.logger.error({ provider: routes[index]?.name, err: getErrorMessage(result.reason) }, 'Payment methods unavailable');
     });
     if (failures > 0 && failures === results.length) {
       throw new PaymentProviderError('Every payment provider failed to list its methods');

@@ -1,4 +1,5 @@
 import { fileURLToPath } from 'node:url';
+import { DIGITAL_PAYMENT_METHOD } from '@istock/shared';
 import { PrismaClient } from '@prisma/client';
 import { GrammyError } from 'grammy';
 import type { TelegramAdapters } from './bot/bot.js';
@@ -96,33 +97,33 @@ interface Payments {
   mockPayments?: MockPaymentProvider;
 }
 
-/** SBP through Platega; cards through CisPay when its keys are set (env allows them with Platega only). */
 function createPayments(env: Env, logger: Logger): Payments {
-  if (env.PAYMENT_PROVIDER === 'stars') return { payments: new PaymentRouter([], logger), webhooks: [] };
-  if (env.PAYMENT_PROVIDER === 'platega' && env.PLATEGA_MERCHANT_ID && env.PLATEGA_SECRET) {
-    const routes: PaymentRoute[] = [
-      {
-        name: 'platega',
-        methods: ['SBP'],
-        provider: new PlategaProvider({
-          apiUrl: env.PLATEGA_API_URL,
-          merchantId: env.PLATEGA_MERCHANT_ID,
-          secret: env.PLATEGA_SECRET,
-        }),
-      },
-    ];
-    if (env.CISPAY_SHOP_ID && env.CISPAY_API_KEY) {
-      routes.push({
-        name: 'cispay',
-        methods: ['CARD'],
-        provider: new CispayProvider({ apiUrl: env.CISPAY_API_URL, shopId: env.CISPAY_SHOP_ID, apiKey: env.CISPAY_API_KEY }),
-      });
-    }
-    return { payments: new PaymentRouter(routes, logger), webhooks: routes };
+  if (env.PAYMENT_PROVIDER === 'mock') {
+    const mockPayments = new MockPaymentProvider(env.PUBLIC_URL);
+    // Mock payments settle through the dev page; the callback url only answers 401, as before.
+    return { payments: mockPayments, webhooks: [{ name: 'platega', methods: ['SBP'], provider: mockPayments }], mockPayments };
   }
-  const mockPayments = new MockPaymentProvider(env.PUBLIC_URL);
-  // Mock payments settle through the dev page; the callback url only answers 401, as before.
-  return { payments: mockPayments, webhooks: [{ name: 'platega', methods: ['SBP'], provider: mockPayments }], mockPayments };
+  const routes: PaymentRoute[] = [];
+  if (env.PAYMENT_PROVIDER === 'platega' && env.PLATEGA_MERCHANT_ID && env.PLATEGA_SECRET) {
+    routes.push({
+      name: 'platega',
+      methods: ['SBP'],
+      provider: new PlategaProvider({
+        apiUrl: env.PLATEGA_API_URL,
+        merchantId: env.PLATEGA_MERCHANT_ID,
+        secret: env.PLATEGA_SECRET,
+      }),
+    });
+  }
+  if (env.CISPAY_SHOP_ID && env.CISPAY_API_KEY) {
+    routes.push({
+      name: 'cispay',
+      // Old card invoices still need status checks and webhooks.
+      methods: [DIGITAL_PAYMENT_METHOD, 'CARD'],
+      provider: new CispayProvider({ apiUrl: env.CISPAY_API_URL, shopId: env.CISPAY_SHOP_ID, apiKey: env.CISPAY_API_KEY }),
+    });
+  }
+  return { payments: new PaymentRouter(routes, logger), webhooks: routes };
 }
 
 export function createContainer(env: Env, telegram: TelegramAdapters, logger: Logger): Container {
@@ -145,7 +146,7 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
   const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
     ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, markup,
-      env.FAZERCARDS_PRODUCTS.filter((kind) => kind !== 'stars' || starsEnabled), () => fazer.starsRate(), logger)
+      env.FAZERCARDS_PRODUCTS, () => fazer.starsRate(), logger)
     : undefined;
   const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
     logger.warn({ orderId: id }, 'FazerCards order requires manual review');

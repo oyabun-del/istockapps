@@ -41,22 +41,25 @@ export type ErrorCode = (typeof ERROR_CODES)[number];
 // ---------- Payment ----------
 
 /**
- * Older orders may carry CARD or CRYPTO, so they stay even though only SBP is accepted now.
+ * CARD and CRYPTO remain readable for historical orders.
  * PROMO: the order was covered in full by a free promo code; no invoice was opened.
  */
-export const PAYMENT_METHODS = ['SBP', 'CARD', 'CRYPTO', 'PROMO', 'XTR'] as const;
+export const PAYMENT_METHODS = ['SBP', 'CISPAY_SBP', 'CARD', 'CRYPTO', 'PROMO', 'XTR'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
-/** Methods the shop takes new payments by, in the order the cart shows them. */
-export const ACTIVE_PAYMENT_METHODS = ['SBP', 'CARD', 'XTR'] as const satisfies readonly PaymentMethod[];
+/** Methods for new app orders, in the order the cart shows them. */
+export const ACTIVE_PAYMENT_METHODS = ['SBP', 'XTR'] as const satisfies readonly PaymentMethod[];
 export type ActivePaymentMethod = (typeof ACTIVE_PAYMENT_METHODS)[number];
 
-/** CisPay refuses card payments below 50 ₽. */
-export const CARD_MIN_KOPECKS = 5000;
+export const DIGITAL_PAYMENT_METHOD = 'CISPAY_SBP' satisfies PaymentMethod;
 
 export interface PaymentMethodDto {
   method: ActivePaymentMethod;
   kopecksPerStar?: number;
+}
+
+export interface DigitalPaymentMethodDto {
+  method: typeof DIGITAL_PAYMENT_METHOD;
 }
 
 /**
@@ -162,7 +165,7 @@ export interface DigitalCatalogDto {
 export interface DigitalCheckoutInput {
   purchase: DigitalPurchaseInput;
   expectedTotalKopecks: number;
-  paymentMethod: ActivePaymentMethod;
+  paymentMethod: typeof DIGITAL_PAYMENT_METHOD;
 }
 
 export interface OrderItemDto {

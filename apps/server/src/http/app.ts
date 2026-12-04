@@ -17,6 +17,7 @@ import { registerAuth } from './auth.js';
 import { ok } from './envelope.js';
 import { registerErrorHandling } from './error-handler.js';
 import { registerApiRoutes } from './routes/api-routes.js';
+import { registerAdminRoutes, type AdminRoutesDeps } from './routes/admin-routes.js';
 import { registerDigitalRoutes, type DigitalRoutesDeps } from './routes/digital-routes.js';
 import { devRoutes } from './routes/dev-routes.js';
 import { webhookRoutes } from './routes/webhook-routes.js';
@@ -65,6 +66,7 @@ export interface AppDeps {
   subscription: SubscriptionService;
   /** Built Mini App to serve from "/", if present. */
   miniappDir?: string | null;
+  admin?: AdminRoutesDeps;
 }
 
 export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger): Promise<FastifyInstance> {
@@ -96,6 +98,7 @@ export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger
   );
 
   await app.register(webhookRoutes, { prefix: '/webhooks', sources: deps.paymentWebhooks, orders: deps.orders });
+  if (deps.admin) await app.register(registerAdminRoutes, { ...deps.admin, prefix: '/api/admin' });
 
   if (deps.mockPayments) {
     await app.register(devRoutes, { prefix: '/dev', payments: deps.mockPayments, orders: deps.orders });

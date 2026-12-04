@@ -55,3 +55,30 @@ it('previews and publishes an edited price with the version loaded in the browse
   await userEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
   expect(published).toEqual({ version: 3, edits: [{ key: 'install.default', value: 25000 }] });
 });
+
+it('clears an inherited override only when there was an explicit rate and keeps zero as a valid edit', async () => {
+  const config = { version: 1, rules: { 'fazer.default': 1200, 'fazer.category.steam_topup': 900 }, apps: [],
+    enabled: { install: false, fazer: true, wata: false }, rates: { fazerRubPerUsd: 90, kopecksPerStar: null } };
+  await open('/pricing?tab=fazer', () => config);
+  const field = await screen.findByRole('textbox', { name: 'Наценка категории, %' });
+  await userEvent.click(screen.getByRole('button', { name: 'Использовать общую наценку' }));
+  expect(screen.getByText('Общее правило')).toBeVisible();
+  await userEvent.type(field, '0');
+  expect(screen.getByText('0%')).toBeVisible();
+  await userEvent.type(field, '000');
+  await userEvent.clear(field);
+  await userEvent.type(field, '101');
+  expect(screen.getByRole('alert')).toHaveTextContent('Проверьте выделенные значения');
+  expect(screen.getByRole('button', { name: 'Опубликовать' })).toBeDisabled();
+});
+
+it('searches and filters the audit on the server before reading further pages', async () => {
+  const key = 'fazer.category.roblox';
+  await open('/pricing?tab=history', (url) => url.includes('/history')
+    ? [{ version: 2, at: order.updatedAt, actor: '42', changes: [{ key, before: null, after: 500 }] }]
+    : { version: 2, rules: { [key]: 500 }, apps: [], enabled: { install: false, fazer: true, wata: false },
+      rates: { fazerRubPerUsd: 90, kopecksPerStar: null } });
+  expect(await screen.findByRole('cell', { name: 'Roblox' })).toBeVisible();
+  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Правило' }), key);
+  expect(fetch).toHaveBeenCalledWith(expect.stringContaining('key=fazer.category.roblox'), expect.anything());
+});

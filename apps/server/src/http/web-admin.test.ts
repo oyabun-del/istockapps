@@ -7,7 +7,7 @@ const origin = 'https://shop.example.com';
 const token = 'a'.repeat(43);
 let app: FastifyInstance | undefined;
 
-async function setup() {
+async function setup(services: Record<string, unknown> = {}) {
   const ctx = createTestContext();
   const administrators = [42];
   let unused = true;
@@ -28,6 +28,7 @@ async function setup() {
     subscription: ctx.subscription,
     admin: {
       origin,
+      ...services,
       auth: {
         async exchange(value: string) {
           if (value !== token || !unused) return null;
@@ -81,3 +82,50 @@ describe('admin browser session', () => {
     expect((await app.inject({ url: '/api/admin/session', headers: { cookie } })).statusCode).toBe(401);
   });
 });
+
+describe('admin orders and pricing', () => {
+  it('passes validated order filters and preserves an opaque cursor', async () => {
+    const calls: unknown[] = [];
+    const { app } = await setup({ orders: {
+      async list(query: unknown) { calls.push(query); return { orders: [], nextCursor: 'another-page' }; },
+    } });
+    const headers = await adminHeaders(app);
+    expect((await app.inject('/api/admin/orders')).statusCode).toBe(401);
+    const url = '/api/admin/orders?source=wata&payment=paid&queue=attention&q=%40buyer&limit=2';
+    const result = await app.inject({ url, headers });
+    expect(result.statusCode).toBe(200);
+    expect(result.json().data).toEqual({ orders: [], nextCursor: 'another-page' });
+    expect(calls).toEqual([expect.objectContaining({ source: 'wata', payment: 'paid', queue: 'attention', q: '@buyer', limit: 2 })]);
+    expect((await app.inject({ url: '/api/admin/orders?cursor=invalid', headers })).statusCode).toBe(400);
+  });
+
+  it('keeps WATA details addressable by UUID and rejects mismatched identifier formats', async () => {
+    const id = 'a4d3e645-98ea-4f71-8cee-c3ea92cfd625';
+    const { app } = await setup({ orders: {
+      async detail(source: string, value: string) { return { source, id: value }; },
+    } });
+    const headers = await adminHeaders(app);
+    const result = await app.inject({ url: `/api/admin/orders/wata/${id}`, headers });
+    expect(result.json().data).toEqual({ source: 'wata', id });
+    expect((await app.inject({ url: '/api/admin/orders/wata/42', headers })).statusCode).toBe(400);
+  });
+
+  it('validates pricing edits and takes the audit actor from the cookie session', async () => {
+    const calls: unknown[] = [];
+    const { app } = await setup({ pricing: {
+      async publish(...args: unknown[]) { calls.push(args); return { version: 2 }; },
+    } });
+    const headers = await adminHeaders(app);
+    const url = '/api/admin/pricing';
+    const edit = { key: 'fazer.category.roblox', value: 0 };
+    const request = { method: 'POST' as const, url, headers, payload: { version: 1, edits: [edit], adminId: 99 } };
+    expect((await app.inject({ ...request, payload: { version: 1, edits: [{ ...edit, value: -1 }] } })).statusCode).toBe(400);
+    expect((await app.inject(request)).json().data).toEqual({ version: 2 });
+    expect(calls).toEqual([[42, 1, [edit]]]);
+  });
+});
+
+async function adminHeaders(app: FastifyInstance) {
+  const session = await app.inject({ method: 'POST', url: '/api/admin/session', headers: { origin }, payload: { token } });
+  return { origin, cookie: String(session.headers['set-cookie']).split(';')[0]! };
+}

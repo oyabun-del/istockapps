@@ -1,9 +1,6 @@
-export const MARKUP_CATEGORIES = [
-  'steam_topup', 'steam_gift', 'playstation', 'roblox',
-  'pubg_mobile', 'pubg_battlegrounds', 'apple', 'telegram_stars',
-] as const;
+import type { MarkupCategory } from '@istock/shared';
 
-export type MarkupCategory = (typeof MARKUP_CATEGORIES)[number];
+export { MARKUP_CATEGORIES, type MarkupCategory } from '@istock/shared';
 
 export interface CategoryMarkup {
   readonly defaultBps: number;

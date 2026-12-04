@@ -1,14 +1,14 @@
 import { createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import {
-  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_GIFT_SEARCH_LIMIT, TELEGRAM_STARS_MAX_QUANTITY,
-  type DigitalCardCategoryDto, type DigitalGameDto, type DigitalOfferDto, type DigitalProductKind, type DigitalStarsLimitsDto,
+  exceedsOrderLimit, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_GIFT_SEARCH_LIMIT,
+  type DigitalCardCategoryDto, type DigitalGameDto, type DigitalOfferDto, type DigitalProductKind, type DigitalPurchaseInput,
 } from '@istock/shared';
 import type { OrderItem } from '../domain/models.js';
 import { AppError } from '../lib/app-error.js';
 import { silentLogger, type Logger } from '../lib/logger.js';
 import { placeholderIcon } from '../providers/catalog/placeholder-icon.js';
-import type { FazerCards, FazerPurchase } from '../providers/fazercards.js';
+import type { FazerCards } from '../providers/fazercards.js';
 import { existingCardCatalog, mergeCardCatalog, type CardCategory } from './card-catalog.js';
 import type { CategoryMarkup, MarkupCategory } from './category-markup.js';
 
@@ -17,6 +17,10 @@ const CACHE_MS = 60_000;
 const STEAM_CATALOG_CACHE_MS = 30 * 60_000;
 const STEAM_CATALOG_RETRY_MS = 3 * 60_000;
 const STEAM_GAME_LIST_LIMIT = 100;
+
+export function fazerRetailPrice(usd: string | Prisma.Decimal, rubPerDollar: number, markupBps: number): number {
+  return new Prisma.Decimal(usd).mul(rubPerDollar).mul(10_000 + markupBps).div(100).ceil().toNumber();
+}
 
 function normalizeTitle(value: string) {
   return value.trim().toLowerCase().replaceAll('ё', 'е');
@@ -31,9 +35,8 @@ export class DigitalShop {
   constructor(
     private readonly api: Pick<FazerCards, 'cardCategories' | 'cards' | 'games' | 'editions' | 'rubRate' | 'canRefill'>,
     private readonly rubPerDollar: number,
-    private readonly markup: number | CategoryMarkup,
+    private readonly markup: number | CategoryMarkup | ((category: MarkupCategory) => Promise<number>),
     readonly kinds: readonly DigitalProductKind[] = ['card', 'topup', 'gift'],
-    private readonly rateForStars?: FazerCards['starsRate'],
     private readonly logger: Logger = silentLogger,
   ) {}
 
@@ -48,7 +51,7 @@ export class DigitalShop {
     this.requireKind('card');
     const { markup } = await this.cardCategory(category);
     const offers = await this.cached(`card:${category}`, () => this.api.cards(category));
-    return this.priceCards(offers, this.markupFor(markup));
+    return this.priceCards(offers, await this.markupFor(markup));
   }
 
   async games(search?: string): Promise<DigitalGameDto[]> {
@@ -74,20 +77,10 @@ export class DigitalShop {
   async editions(appId: number) {
     this.requireKind('gift');
     const offers = await this.cached(`game:${appId}`, () => this.api.editions(appId));
-    return this.priceEditions(offers, this.markupFor('steam_gift'));
+    return this.priceEditions(offers, await this.markupFor('steam_gift'));
   }
 
-  async starsLimits(): Promise<DigitalStarsLimitsDto> {
-    this.requireKind('stars');
-    return this.cached('stars-limits', async () => {
-      const { min_amount, max_amount } = await this.starsTerms();
-      const maxQuantity = Math.min(max_amount, TELEGRAM_STARS_MAX_QUANTITY);
-      if (min_amount > maxQuantity) throw this.unavailable();
-      return { minQuantity: min_amount, maxQuantity };
-    });
-  }
-
-  async quote(purchase: FazerPurchase): Promise<OrderItem> {
+  async quote(purchase: DigitalPurchaseInput): Promise<OrderItem> {
     this.requireKind(purchase.kind);
     let name: string;
     let priceKopecks: number;
@@ -95,7 +88,7 @@ export class DigitalShop {
       case 'card': {
         const { name: title, markup } = await this.cardCategory(purchase.categoryId);
         const offers = await this.api.cards(purchase.categoryId);
-        const offer = this.priceCards(offers, this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
+        const offer = this.priceCards(offers, await this.markupFor(markup)).find(({ id }) => id === purchase.cardId);
         if (!offer) throw this.unavailable();
         name = `${title} · ${offer.name}`;
         priceKopecks = offer.priceKopecks;
@@ -103,7 +96,7 @@ export class DigitalShop {
       }
       case 'gift': {
         const offers = await this.api.editions(purchase.appId);
-        const edition = this.priceEditions(offers, this.markupFor('steam_gift')).find(({ subId }) => subId === purchase.subId);
+        const edition = this.priceEditions(offers, await this.markupFor('steam_gift')).find(({ subId }) => subId === purchase.subId);
         const price = edition?.regions.find(({ region }) => region === purchase.region);
         if (!edition || !price) throw this.unavailable();
         name = `${edition.name} · Steam Gift (${purchase.region})`;
@@ -116,23 +109,11 @@ export class DigitalShop {
         }
         name = `Пополнение Steam · ${purchase.amount} ₽`;
         const cost = new Prisma.Decimal(purchase.amount).div(await this.api.rubRate());
-        priceKopecks = this.retailPrice(cost, this.markupFor('steam_topup'));
+        priceKopecks = this.retailPrice(cost, await this.markupFor('steam_topup'));
         if (exceedsOrderLimit(priceKopecks)) {
           throw new AppError('ORDER_AMOUNT_TOO_LARGE',
             `С учётом комиссии к оплате ${formatRub(priceKopecks)}. Лимит заказа — ${formatRub(MAX_ORDER_TOTAL_KOPECKS)}. Уменьшите сумму зачисления.`);
         }
-        break;
-      }
-      case 'stars': {
-        const terms = await this.starsTerms();
-        if (purchase.quantity < terms.min_amount || purchase.quantity > terms.max_amount) {
-          throw new AppError('VALIDATION_ERROR', `Допустимое количество Stars — от ${terms.min_amount} до ${terms.max_amount}.`);
-        }
-        name = `Telegram Stars · ${purchase.quantity} ⭐`;
-        priceKopecks = this.retailPrice(
-          new Prisma.Decimal(terms.price_per_star).mul(purchase.quantity), this.markupFor('telegram_stars'),
-        );
-        if (!this.sellable(priceKopecks)) throw this.unavailable();
         break;
       }
     }
@@ -144,11 +125,6 @@ export class DigitalShop {
       priceKopecks,
       discountKopecks: 0,
     };
-  }
-
-  private starsTerms() {
-    if (!this.rateForStars) throw this.unavailable();
-    return this.rateForStars();
   }
 
   private loadSteamCatalog(): Promise<DigitalGameDto[]> {
@@ -188,7 +164,8 @@ export class DigitalShop {
     return category;
   }
 
-  private markupFor(category: MarkupCategory): number {
+  private markupFor(category: MarkupCategory): number | Promise<number> {
+    if (typeof this.markup === 'function') return this.markup(category);
     return typeof this.markup === 'number' ? this.markup : this.markup.byCategory[category] ?? this.markup.defaultBps;
   }
 
@@ -210,7 +187,7 @@ export class DigitalShop {
   }
 
   private retailPrice(usd: string | Prisma.Decimal, markupBps: number): number {
-    return new Prisma.Decimal(usd).mul(this.rubPerDollar).mul(10_000 + markupBps).div(100).ceil().toNumber();
+    return fazerRetailPrice(usd, this.rubPerDollar, markupBps);
   }
 
   private sellable(price: number): boolean {

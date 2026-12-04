@@ -19,7 +19,9 @@ async function open(path: string, handler: (url: string, init?: RequestInit) => 
   }));
   const { App } = await import('./App.js');
   const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={query}><MemoryRouter initialEntries={[path]}><App /></MemoryRouter></QueryClientProvider>);
+  return render(<QueryClientProvider client={query}>
+    <MemoryRouter initialEntries={[path]} future={{ v7_startTransition: true, v7_relativeSplatPath: true }}><App /></MemoryRouter>
+  </QueryClientProvider>);
 }
 
 it('opens an affected order and displays separate payment and execution statuses with the failure reason', async () => {
@@ -48,7 +50,8 @@ it('previews and publishes an edited price with the version loaded in the browse
   await userEvent.clear(field);
   await userEvent.type(field, '250');
   await userEvent.click(screen.getByRole('button', { name: 'Рассчитать' }));
-  expect(await screen.findByText(/250[\s\u00a0]*₽/)).toBeVisible();
+  const preview = screen.getByRole('region', { name: 'Предпросмотр цены' });
+  expect(await within(preview).findByText(/250[\s\u00a0]*₽/)).toBeVisible();
   await userEvent.click(screen.getByRole('button', { name: 'Опубликовать' }));
   expect(published).toEqual({ version: 3, edits: [{ key: 'install.default', value: 25000 }] });
 });

@@ -2,7 +2,8 @@ import type { DigitalPurchaseInput } from '@istock/shared';
 import { z } from 'zod';
 
 const BASE = 'https://api.fzr.cards/api/v2';
-export type FazerPurchase = DigitalPurchaseInput;
+// Existing Stars invoices still settle through their original supplier.
+export type FazerPurchase = DigitalPurchaseInput | { kind: 'stars'; username: string; quantity: number };
 
 const orderId = z.string().regex(/^ord-\d+$/);
 const orderResponse = z.object({
@@ -139,11 +140,5 @@ export class FazerCards {
 
   async canRefill(steamLogin: string) {
     return (await this.request('steam-topup/check-login', z.object({ can_refill: z.boolean() }), { steamLogin })).can_refill;
-  }
-
-  async starsRate() {
-    return this.request('telegram/stars', z.object({
-      price_per_star: amount, min_amount: z.number().int().positive(), max_amount: z.number().int().positive(),
-    }));
   }
 }

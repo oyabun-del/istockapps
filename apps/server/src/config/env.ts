@@ -144,6 +144,8 @@ const envSchema = z
     DAILY_REPORT_TIME: z.string().default('23:55').pipe(timeOfDaySchema),
 
     DATABASE_URL: z.string().min(1),
+    WATA_ACCESS_TOKEN: z.string().trim().min(1).optional(),
+    WATA_STARS_MARKUP_BPS: z.coerce.number().int().min(0).max(5000).default(0),
 
     PAYMENT_PROVIDER: z.enum(['platega', 'mock', 'stars']),
     TELEGRAM_STARS_KOPECKS_PER_STAR: z.coerce.number().int().min(1).max(10_000).optional(),
@@ -193,6 +195,7 @@ const envSchema = z
 
     /** Development only: lets the Mini App work in a regular browser without Telegram initData. */
     DEV_USER_ID: z.coerce.number().int().positive().optional(),
+    ADMIN_WEB_ENABLED: z.enum(['true', 'false']).default('true').transform((value) => value === 'true'),
     SERVE_MINIAPP: z
       .enum(['true', 'false'])
       .default('true')

@@ -9,6 +9,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+model AdminGrant {
+  tokenHash String   @id
+  adminId   BigInt
+  kind      String
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model AdminPriceRevision {
+  version   Int      @id
+  actor     BigInt?
+  createdAt DateTime @default(now())
+  rules     Json
+  changes   Json
+}
+
 model User {
   id         BigInt   @id // Telegram user id
   firstName  String
@@ -20,6 +37,39 @@ model User {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   orders     Order[]
+}
+
+// Guest web orders. Only the WATA Stars API can fulfill these orders.
+model WataStarsOrder {
+  id            String    @id @db.Uuid
+  checkoutId    String    @db.Uuid
+  ownerHash     String
+  username      String
+  count         Int
+  amountKopecks Int
+  state         String
+  paymentUrl    String?
+  nextSyncAt    DateTime?
+  reviewAction  String?
+  adminIssue    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  adminEvents   WataAdminEvent[]
+
+  @@index([nextSyncAt])
+  @@index([createdAt, id])
+  @@unique([ownerHash, checkoutId])
+  @@index([ownerHash, createdAt])
+}
+
+model WataAdminEvent {
+  id        Int            @id @default(autoincrement())
+  orderId   String         @db.Uuid
+  order     WataStarsOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  type      String
+  createdAt DateTime       @default(now())
+
+  @@index([orderId, createdAt, id])
 }
 
 model Order {
@@ -34,11 +84,13 @@ model Order {
   amountKopecks   Int
   amountStars     Int?
   starsCheckoutId String?
+  starsInvoiceVersion Int @default(0)
   paymentMethod   String
   status          String
   paymentId       String?      @unique
   paymentUrl      String?
   paymentSyncedAt DateTime?
+  nextPaymentSyncAt DateTime @default(now())
   // Test payment; never counted as revenue.
   isSandbox       Boolean      @default(false)
   // Set when payments were open by promo code only; the code's app limit counts this order.
@@ -47,10 +99,12 @@ model Order {
   // Install-IOS order id and deadline. Links, credentials and codes are never stored.
   deliveryRef       String?   @unique
   deliveryExpiresAt DateTime?
+  adminDeliveryIssue String?
   digitalRequest   Json?
   digitalState     String?
   digitalRef       String?    @unique
   digitalNextAt    DateTime?
+  adminDigitalIssue String?
   // Login code received (or not asked by Apple): unlocks the last activation step.
   codeReceivedAt  DateTime?
   paidAt          DateTime?
@@ -61,6 +115,8 @@ model Order {
   events          OrderEvent[]
   codeWaits       CodeWaitAttempt[]
 
+  @@index([nextPaymentSyncAt, id])
+  @@index([userId, id])
   @@index([userId, createdAt])
   @@index([paidAt])
   @@index([createdAt])
@@ -100,6 +156,7 @@ model OrderEvent {
   orderId   Int
   order     Order    @relation(fields: [orderId], references: [id])
   type      String
+  eventKey  String? @unique
   data      String?
   createdAt DateTime @default(now())
 

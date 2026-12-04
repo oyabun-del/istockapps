@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { DIGITAL_PAYMENT_METHOD } from '@istock/shared';
+import { DIGITAL_PAYMENT_METHOD, type AppDto, type PriceRules } from '@istock/shared';
 import { PrismaClient } from '@prisma/client';
 import { GrammyError } from 'grammy';
 import type { TelegramAdapters } from './bot/bot.js';
@@ -13,6 +13,8 @@ import { MockCatalogProvider } from './providers/catalog/mock-catalog-provider.j
 import type { DeliveryProvider } from './providers/delivery/delivery-provider.js';
 import { MockDeliveryProvider } from './providers/delivery/mock-delivery-provider.js';
 import { FazerCards, redemptionCodes } from './providers/fazercards.js';
+import { WataStars } from './providers/wata-stars.js';
+import { WataStore } from './services/wata-store.js';
 import { InstalliosClient } from './providers/installios/installios-client.js';
 import { InstalliosDeliveryProvider } from './providers/installios/installios-delivery-provider.js';
 import { MockPaymentProvider } from './providers/payment/mock-payment-provider.js';
@@ -21,9 +23,15 @@ import type { PaymentGateway } from './providers/payment/payment-provider.js';
 import { PaymentRouter, type PaymentRoute } from './providers/payment/payment-router.js';
 import { PlategaProvider } from './providers/payment/platega-provider.js';
 import { createPrismaRepositories } from './repositories/prisma/prisma-repositories.js';
+import { PrismaAdminGrants } from './repositories/prisma/admin-grants.js';
+import { PrismaAdminOrders } from './repositories/prisma/admin-orders.js';
+import { PrismaAdminPrices } from './repositories/prisma/admin-prices.js';
 import { PrismaDigitalJobs } from './repositories/prisma/digital-jobs.js';
 import type { Repositories } from './repositories/repositories.js';
 import { BroadcastRunner } from './services/broadcast-runner.js';
+import { AdminAccess } from './services/admin-access.js';
+import { appPrice, fazerMarkup, Pricing } from './services/admin-pricing.js';
+import { createAdminPricing } from './services/admin-pricing-api.js';
 import { BroadcastService } from './services/broadcast-service.js';
 import { ChannelInfoService } from './services/channel-info-service.js';
 import { CheckoutGate } from './services/checkout-gate.js';
@@ -40,11 +48,13 @@ import { ShopAdminService } from './services/shop-admin-service.js';
 import { SubscriptionService } from './services/subscription-service.js';
 
 const MINIAPP_DIST = fileURLToPath(new URL('../../miniapp/dist', import.meta.url));
+const ADMIN_DIST = fileURLToPath(new URL('../../admin/dist', import.meta.url));
 
 export interface Container {
   db: PrismaClient;
   repos: Repositories;
   appDeps: AppDeps;
+  adminAccess?: AdminAccess;
   subscription: SubscriptionService;
   /** null when the shop runs on mock catalog and delivery. */
   partnerAdmin: PartnerAdminService | null;
@@ -128,6 +138,27 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   const db = new PrismaClient();
   const repos = createPrismaRepositories(db);
   const { catalog, delivery, installiosCatalog, partnerAdmin } = createSupply(env, logger);
+  const defaults: PriceRules = { 'fazer.default': env.FAZERCARDS_MARKUP_BPS, 'wata.markup': env.WATA_STARS_MARKUP_BPS };
+  if (env.INSTALLIOS_DEFAULT_PRICE_RUB !== undefined) defaults['install.default'] = Math.round(env.INSTALLIOS_DEFAULT_PRICE_RUB * 100);
+  for (const [id, price] of Object.entries(env.INSTALLIOS_PRICES)) defaults['install.app.' + id] = Math.round(price * 100);
+  for (const [category, markup] of Object.entries(env.FAZERCARDS_CATEGORY_MARKUP_BPS)) defaults['fazer.category.' + category] = markup;
+  const pricing = new Pricing(new PrismaAdminPrices(db), defaults);
+  const priceApps = installiosCatalog ? async (apps: AppDto[]) => {
+    const { rules } = await pricing.current();
+    return apps.map((app) => ({ ...app, priceKopecks: appPrice(rules, app.id) ?? app.priceKopecks }));
+  } : undefined;
+  const storefrontCatalog: CatalogProvider = priceApps ? {
+    listCategories: () => catalog.listCategories(),
+    listApps: async (query) => priceApps(await catalog.listApps(query)),
+    getApp: async (id) => {
+      const app = await catalog.getApp(id);
+      return app ? (await priceApps([app]))[0]! : null;
+    },
+  } : catalog;
+  const grants = new PrismaAdminGrants(db);
+  const adminOrders = new PrismaAdminOrders(db);
+  const adminAccess = env.ADMIN_WEB_ENABLED && env.ADMIN_IDS.length && telegram.api
+    ? new AdminAccess(grants, env.ADMIN_IDS, env.PUBLIC_URL) : undefined;
   const { payments, webhooks, mockPayments } = createPayments(env, logger);
   const telegramApi = telegram.api;
   const starsRate = env.TELEGRAM_STARS_KOPECKS_PER_STAR;
@@ -142,10 +173,9 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   });
   const fazer = env.FAZERCARDS_API_KEY ? new FazerCards(env.FAZERCARDS_API_KEY) : null;
   const digitalShop = fazer && env.FAZERCARDS_RETAIL_RUB_PER_USD
-    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD, {
-      defaultBps: env.FAZERCARDS_MARKUP_BPS,
-      byCategory: env.FAZERCARDS_CATEGORY_MARKUP_BPS,
-    }, env.FAZERCARDS_PRODUCTS, () => fazer.starsRate(), logger)
+    ? new DigitalShop(fazer, env.FAZERCARDS_RETAIL_RUB_PER_USD,
+      async (category) => fazerMarkup((await pricing.current()).rules, category),
+      env.FAZERCARDS_PRODUCTS.filter((kind) => kind !== 'stars'), logger)
     : undefined;
   const fulfillment = fazer && new DigitalFulfillment(new PrismaDigitalJobs(db), fazer, (id) => {
     logger.warn({ orderId: id }, 'FazerCards order requires manual review');
@@ -165,9 +195,20 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   // Fake payments must not hand out real Install-IOS apps to anyone without a promo code.
   const isPaymentFake = !starsEnabled && env.PAYMENT_PROVIDER === 'mock' && env.DELIVERY_PROVIDER === 'installios';
   const checkout = new CheckoutGate({ repos, isOpenModeAllowed: !isPaymentFake });
+  const wataApi = env.WATA_ACCESS_TOKEN ? new WataStars(env.WATA_ACCESS_TOKEN,
+    async () => (await pricing.current()).rules['wata.markup'] ?? 0) : null;
+  const wata = wataApi ? {
+    api: wataApi, publicUrl: env.PUBLIC_URL,
+    store: new WataStore(db.wataStarsOrder, wataApi, () => checkout.authorize(undefined),
+      (message) => notifications.notifyAdmins(message), env.PUBLIC_URL, logger),
+  } : undefined;
+  const wataReconciler = wata && new PaymentReconciler({
+    orders: { reconcilePayments: () => wata.store.reconcile() }, logger, intervalMs: 5_000,
+  });
   const orders = new OrderService({
     repos,
     catalog,
+    priceApps,
     payments,
     notifications,
     checkout,
@@ -179,9 +220,9 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     acceptSandboxPayments: env.PAYMENT_PROVIDER === 'mock',
     stars: telegramApi && starsRate ? {
       kopecksPerStar: starsRate,
-      createInvoice: (order) => telegramApi.createInvoiceLink(
+      createInvoice: (order, payload) => telegramApi.createInvoiceLink(
         'Заказ iStockApps', order.items.map((item) => item.appName).join(', ').slice(0, 255),
-        order.paymentOrderId, '', 'XTR', [{ label: 'Заказ', amount: order.amountStars! }],
+        payload, '', 'XTR', [{ label: 'Заказ', amount: order.amountStars! }],
       ),
       refund: async (userId, chargeId) => {
         try {
@@ -194,6 +235,7 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
   });
 
   const appDeps: AppDeps = {
+    wata,
     botToken: initDataSecret(env.BOT_TOKEN),
     trustProxyHops: env.TRUST_PROXY_HOPS,
     devUserId: env.DEV_USER_ID,
@@ -202,7 +244,7 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     seller: sellerOf(env),
     channel: new ChannelInfoService({ channel: env.REQUIRED_CHANNEL, fetchChannel: telegram.fetchChannel, logger }),
     repos,
-    catalog,
+    catalog: storefrontCatalog,
     paymentWebhooks: webhooks,
     mockPayments,
     orders,
@@ -218,9 +260,17 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
     delivery: new DeliveryService({
       repos, delivery, notifications, logger, expectedLimits: deliveryLimitsOf(env),
       allowSandboxStarsDelivery: env.DELIVERY_PROVIDER === 'mock',
+      reportIssue: installiosCatalog ? adminOrders.recordDeliveryIssue.bind(adminOrders) : undefined,
     }),
     subscription,
     miniappDir: env.SERVE_MINIAPP ? MINIAPP_DIST : null,
+    admin: adminAccess ? {
+      origin: new URL(env.PUBLIC_URL).origin, auth: adminAccess, orders: adminOrders,
+      pricing: createAdminPricing(pricing, installiosCatalog, wataApi, {
+        fazerRubPerUsd: digitalShop ? env.FAZERCARDS_RETAIL_RUB_PER_USD ?? null : null, kopecksPerStar: starsRate ?? null,
+      }),
+    } : undefined,
+    adminDir: adminAccess ? ADMIN_DIST : null,
   };
 
   const broadcastRunner = new BroadcastRunner({
@@ -258,10 +308,12 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
 
   const background = {
     start: () => {
+      if (adminAccess) void grants.purge(new Date()).catch(() => logger.warn({}, 'Admin session cleanup failed'));
       installiosCatalog?.start();
       broadcastRunner.start();
       paymentReconciler.start();
       digitalReconciler?.start();
+      wataReconciler?.start();
       dailyReport.start();
     },
     stop: async () => {
@@ -269,10 +321,11 @@ export function createContainer(env: Env, telegram: TelegramAdapters, logger: Lo
       broadcastRunner.stop();
       paymentReconciler.stop();
       digitalReconciler?.stop();
+      wataReconciler?.stop();
       dailyReport.stop();
-      await Promise.all([broadcastRunner.idle(), paymentReconciler.idle(), digitalReconciler?.idle(), dailyReport.idle()]);
+      await Promise.all([broadcastRunner.idle(), paymentReconciler.idle(), digitalReconciler?.idle(), wataReconciler?.idle(), dailyReport.idle()]);
     },
   };
 
-  return { db, repos, appDeps, subscription, partnerAdmin, broadcasts, shopAdmin, salesStats, background };
+  return { db, repos, appDeps, adminAccess, subscription, partnerAdmin, broadcasts, shopAdmin, salesStats, background };
 }

@@ -146,20 +146,16 @@ describe('digital shop quotes', () => {
     await expect(shop.quote(purchase)).resolves.toMatchObject({ priceKopecks: 10_000 });
   });
 
-  it('uses independent rates for Steam top-ups, Steam gifts and Telegram Stars', async () => {
+  it('uses independent rates for Steam top-ups and Steam gifts', async () => {
     const { api } = setup();
     const markup = {
       defaultBps: 1000,
-      byCategory: { steam_topup: 2500, steam_gift: 5000, telegram_stars: 7500 },
+      byCategory: { steam_topup: 2500, steam_gift: 5000 },
     };
-    const shop = new DigitalShop(api, 100, markup, ['topup', 'gift', 'stars'], async () => ({
-      price_per_star: '0.02', min_amount: 50, max_amount: 100_000,
-    }));
+    const shop = new DigitalShop(api, 100, markup, ['topup', 'gift']);
     await expect(shop.quote({ kind: 'topup', steamLogin: 'buyer', amount: '100.00' }))
       .resolves.toMatchObject({ priceKopecks: 12_500 });
     await expect(shop.editions(42)).resolves.toMatchObject([{ regions: [{ priceKopecks: 30_000 }] }]);
-    await expect(shop.quote({ kind: 'stars', username: '@receiver', quantity: 50 }))
-      .resolves.toMatchObject({ priceKopecks: 17_500 });
   });
 
   it('uses the supplier price and server markup and rereads offers at checkout', async () => {

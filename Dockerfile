@@ -27,6 +27,7 @@ COPY pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/server/package.json apps/server/
 COPY apps/server/prisma apps/server/prisma
 COPY apps/miniapp/package.json apps/miniapp/
+COPY apps/admin/package.json apps/admin/
 COPY packages/shared/package.json packages/shared/
 
 FROM manifests AS deps
@@ -41,6 +42,7 @@ COPY tsconfig.base.json ./
 COPY packages/shared packages/shared
 COPY apps/server apps/server
 COPY apps/miniapp apps/miniapp
+COPY apps/admin apps/admin
 RUN pnpm build
 
 # Production dependencies of the server only (keeps the workspace layout: the server
@@ -57,10 +59,11 @@ COPY --from=prod-deps /app ./
 COPY --from=build /app/apps/server/dist apps/server/dist
 COPY apps/server/assets apps/server/assets
 COPY --from=build /app/apps/miniapp/dist apps/miniapp/dist
+COPY --from=build /app/apps/admin/dist apps/admin/dist
 WORKDIR /app/apps/server
 USER node
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=3 \
-  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/health').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+  CMD ["node", "-e", "fetch('http://127.0.0.1:3000/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 # node is PID 1 without a shell, so SIGTERM reaches the graceful shutdown in main.ts.
 CMD ["node", "dist/main.js"]

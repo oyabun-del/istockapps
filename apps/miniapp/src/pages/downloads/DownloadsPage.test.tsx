@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { api } from '../../lib/api';
+import { mockOrderHistory } from '../../test/order-history';
 import { cartStore } from '../../lib/cart';
 import { MULTI_ORDER, makeOrder, renderWithProviders } from '../../test/render';
 import { DownloadsPage } from './DownloadsPage';
@@ -29,7 +29,7 @@ function card(orderId: number) {
 
 describe('DownloadsPage', () => {
   it('splits orders into active and archived tabs with counts', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue(ORDERS);
+    mockOrderHistory(ORDERS);
     renderWithProviders(<DownloadsPage />);
 
     expect(await screen.findByRole('tab', { name: 'Все (4)' })).toHaveAttribute('aria-selected', 'true');
@@ -43,8 +43,20 @@ describe('DownloadsPage', () => {
     await waitFor(() => expect(visibleOrders()).toEqual(['Заказ #3', 'Заказ #4']));
   });
 
+  it('loads the next page using the server cursor', async () => {
+    const page = mockOrderHistory([]);
+    const counts = { all: 2, active: 2, archive: 0, purchased: 2, activated: 0 };
+    page.mockResolvedValueOnce({ counts, orders: [makeOrder({ id: 8 })], nextCursor: 8 })
+      .mockResolvedValueOnce({ counts, orders: [makeOrder({ id: 3 })], nextCursor: null });
+    renderWithProviders(<DownloadsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Показать ещё' }));
+    expect(await screen.findByRole('article', { name: 'Заказ #3' })).toBeInTheDocument();
+    expect(page).toHaveBeenLastCalledWith('all', 8);
+    expect(screen.queryByRole('button', { name: 'Показать ещё' })).not.toBeInTheDocument();
+  });
+
   it('offers the next action for each order state', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue(ORDERS);
+    mockOrderHistory(ORDERS);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     renderWithProviders(<DownloadsPage />);
 
@@ -62,7 +74,7 @@ describe('DownloadsPage', () => {
   });
 
   it('names a multi-app order by its first app and shows the discount', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([MULTI_ORDER]);
+    mockOrderHistory([MULTI_ORDER]);
     renderWithProviders(<DownloadsPage />);
 
     const multi = await screen.findByRole('article', { name: `Заказ #${MULTI_ORDER.id}` });
@@ -72,7 +84,7 @@ describe('DownloadsPage', () => {
 
   it('shows a free order as given by a promo code', async () => {
     const free = makeOrder({ id: 9, status: 'paid', paymentMethod: 'PROMO', amountKopecks: 0, discountKopecks: 34900 });
-    vi.spyOn(api, 'orders').mockResolvedValue([free]);
+    mockOrderHistory([free]);
     renderWithProviders(<DownloadsPage />);
 
     const card = await screen.findByRole('article', { name: 'Заказ #9' });
@@ -81,7 +93,7 @@ describe('DownloadsPage', () => {
   });
 
   it('teaches what to do when there are no orders yet', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
     renderWithProviders(<DownloadsPage />);
 
     expect(await screen.findByText('Покупок пока нет')).toBeInTheDocument();
@@ -89,11 +101,11 @@ describe('DownloadsPage', () => {
   });
 
   it('explains an empty tab', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([makeOrder({ id: 4, status: 'completed' })]);
+    mockOrderHistory([makeOrder({ id: 4, status: 'completed' })]);
     renderWithProviders(<DownloadsPage />);
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Активные (0)' }));
 
-    expect(screen.getByText('Активных заказов нет')).toBeInTheDocument();
+    expect(await screen.findByText('Активных заказов нет')).toBeInTheDocument();
   });
 });

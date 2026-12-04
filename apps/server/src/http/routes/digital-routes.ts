@@ -1,7 +1,6 @@
 import {
   DIGITAL_PAYMENT_METHOD, formatRub, MAX_ORDER_TOTAL_KOPECKS, STEAM_AMOUNT_PATTERN, STEAM_GIFT_SEARCH_MAX_LENGTH, STEAM_INVITE_PATTERN,
   STEAM_LOGIN_PATTERN, STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
-  TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
   type DigitalPaymentMethodDto,
 } from '@istock/shared';
 import { orderIdParamSchema } from '@istock/shared/schemas';
@@ -21,11 +20,6 @@ import { parseInput } from '../validation.js';
 const steamId = z.number().int().positive().max(4_294_967_295);
 const purchase = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('card'), categoryId: sku, cardId: sku }),
-  z.object({
-    kind: z.literal('stars'),
-    username: z.string().trim().regex(TELEGRAM_STARS_USERNAME_PATTERN).transform((value) => `@${value.replace(/^@/, '').toLowerCase()}`),
-    quantity: z.number().int().positive().max(TELEGRAM_STARS_MAX_QUANTITY),
-  }),
   z.object({
     kind: z.literal('topup'),
     steamLogin: z.string().trim().min(1).max(64).regex(STEAM_LOGIN_PATTERN),
@@ -89,7 +83,6 @@ export function registerDigitalRoutes(app: FastifyInstance, deps: {
     reply.header('cache-control', 'no-store');
     return ok(dto);
   });
-  app.get('/digital/stars/limits', limited, async () => ok(await providerCall(() => requireShop(digital).starsLimits())));
   app.get('/digital/cards/:category', limited, async (request) => {
     const { category } = parseInput(z.object({ category: sku }), request.params);
     return ok(await providerCall(() => requireShop(digital).cards(category)));

@@ -10,11 +10,6 @@
   --service-art: #8eb6ff;
 }
 
-.digital-service[data-service='telegram-stars'] {
-  --service-color: #165773;
-  --service-art: #7fdaff;
-}
-
 .digital-service[data-service='playstation'] {
   --service-color: #273f9b;
   --service-art: #a5b7ff;

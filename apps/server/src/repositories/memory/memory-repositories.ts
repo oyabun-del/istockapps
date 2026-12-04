@@ -1,4 +1,5 @@
 import type { OrderStatus } from '@istock/shared';
+import { allowedSourcesFor } from '../../domain/order-transitions.js';
 import { DRAFT_STATUSES } from '../../domain/broadcast-status.js';
 import { holdsPromoApps } from '../../domain/promo.js';
 import type {
@@ -83,20 +84,35 @@ const UNIQUE_ORDER_FIELDS = ['paymentOrderId', 'paymentId', 'deliveryRef'] as co
 
 export class MemoryOrderRepository implements OrderRepository {
   private readonly orders = new Map<number, Order>();
-  private readonly starsCheckouts = new Map<number, string>();
 
-  async reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean> {
+  async reserveStarsCheckout(id: number, checkoutId: string, version: number): Promise<boolean> {
     const current = this.orders.get(id);
-    const reserved = this.starsCheckouts.get(id);
-    if (current?.status !== 'awaiting_payment' || current.paymentMethod !== 'XTR' || (reserved && reserved !== checkoutId)) {
+    const reserved = current?.starsCheckoutId;
+    if (current?.status !== 'awaiting_payment' || current.paymentMethod !== 'XTR' || current.starsInvoiceVersion !== version || (reserved && reserved !== checkoutId)) {
       return false;
     }
-    this.starsCheckouts.set(id, checkoutId);
+    current.starsCheckoutId = checkoutId;
     return true;
   }
   private nextId = 1;
 
-  constructor(private readonly now: Now) {}
+  constructor(private readonly now: Now, private readonly events: MemoryOrderEventRepository) {}
+
+  async replaceStarsInvoice(id: number, version: number, url: string): Promise<Order | null> {
+    const current = this.orders.get(id);
+    if (current?.status !== 'awaiting_payment' || !current.starsCheckoutId || current.starsInvoiceVersion !== version) return null;
+    Object.assign(current, { starsCheckoutId: null, starsInvoiceVersion: version + 1, paymentUrl: url });
+    return copyOrder(current);
+  }
+
+  async refund(id: number, paymentId: string, sandbox: boolean, at: Date): Promise<Order | null> {
+    const order = this.orders.get(id);
+    if (!order || !allowedSourcesFor('refunded').includes(order.status) || (order.paymentId && order.paymentId !== paymentId)) return null;
+    const updated = { ...order, status: 'refunded' as const, paymentId, isSandbox: sandbox };
+    this.save(updated);
+    this.events.events.push({ orderId: id, type: 'refunded', createdAt: at });
+    return copyOrder(updated);
+  }
 
   async create(input: NewOrder): Promise<Order> {
     const order: Order = {
@@ -106,6 +122,9 @@ export class MemoryOrderRepository implements OrderRepository {
       paymentId: null,
       paymentUrl: null,
       paymentSyncedAt: null,
+      nextPaymentSyncAt: this.now(),
+      starsInvoiceVersion: 0,
+      starsCheckoutId: null,
       isSandbox: false,
       promoCodeId: input.promoCodeId ?? null,
       deliveryRef: null,
@@ -141,7 +160,7 @@ export class MemoryOrderRepository implements OrderRepository {
           item.paymentUrl !== null &&
           item.createdAt > createdAfter,
       )
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id)[0];
     return order ? copyOrder(order) : null;
   }
 
@@ -153,10 +172,20 @@ export class MemoryOrderRepository implements OrderRepository {
       .map(copyOrder);
   }
 
-  async listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, limit: number): Promise<Order[]> {
+  async historyPage(userId: number, statuses: readonly OrderStatus[], cursor: number | undefined, limit: number) {
+    const owned = [...this.orders.values()].filter((order) => order.userId === userId);
+    const page = owned.filter((order) => statuses.includes(order.status) && (cursor === undefined || order.id < cursor))
+      .sort((a, b) => b.id - a.id).slice(0, limit).map(copyOrder);
+    const counts = new Map<OrderStatus, number>();
+    for (const order of owned) counts.set(order.status, (counts.get(order.status) ?? 0) + 1);
+    return { page, totals: [...counts].map(([status, count]) => ({ status, count })) };
+  }
+
+  async listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, due: Date, limit: number): Promise<Order[]> {
     return [...this.orders.values()]
-      .filter((item) => statuses.includes(item.status) && item.paymentId !== null && item.createdAt > createdAfter)
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id - b.id)
+      .filter((item) => statuses.includes(item.status) && item.paymentId !== null && item.paymentMethod !== 'XTR'
+        && (item.status === 'awaiting_payment' || item.createdAt > createdAfter) && (item.nextPaymentSyncAt ?? item.createdAt) <= due)
+      .sort((a, b) => (a.nextPaymentSyncAt ?? a.createdAt).getTime() - (b.nextPaymentSyncAt ?? b.createdAt).getTime() || a.id - b.id)
       .slice(0, limit)
       .map(copyOrder);
   }
@@ -263,11 +292,19 @@ export interface MemoryOrderEvent {
 
 export class MemoryOrderEventRepository implements OrderEventRepository {
   readonly events: MemoryOrderEvent[] = [];
+  private readonly eventKeys = new Set<string>();
 
   constructor(private readonly now: Now) {}
 
   async add(orderId: number, type: string, data?: Record<string, unknown>): Promise<void> {
     this.events.push({ orderId, type, data, createdAt: this.now() });
+  }
+
+  async addOnce(orderId: number, type: string, key: string, data: Record<string, unknown>): Promise<boolean> {
+    if (this.eventKeys.has(key)) return false;
+    this.eventKeys.add(key);
+    await this.add(orderId, type, data);
+    return true;
   }
 
   async has(orderId: number, type: string): Promise<boolean> {
@@ -346,8 +383,8 @@ export interface MemoryRepositories extends Repositories {
 
 export function createMemoryRepositories(now: Now = () => new Date()): MemoryRepositories {
   const users = new MemoryUserRepository(now);
-  const orders = new MemoryOrderRepository(now);
   const orderEvents = new MemoryOrderEventRepository(now);
+  const orders = new MemoryOrderRepository(now, orderEvents);
   return {
     users,
     orders,

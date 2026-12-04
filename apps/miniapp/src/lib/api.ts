@@ -14,10 +14,11 @@ import type {
   DigitalGameDto,
   DigitalOfferDto,
   DigitalPurchaseInput,
-  DigitalStarsLimitsDto,
   ErrorCode,
   MeDto,
   OrderDto,
+  OrderHistoryPage,
+  OrderHistoryTab,
   PaymentMethodDto,
   DigitalPaymentMethodDto,
   PromoCheckDto,
@@ -88,7 +89,6 @@ export const api = {
   checkout: () => request<CheckoutDto>('GET', '/checkout'),
   checkPromo: (code: string) => request<PromoCheckDto>('POST', '/promo/check', { code }),
   digitalCatalog: () => request<DigitalCatalogDto>('GET', '/digital'),
-  digitalStarsLimits: () => request<DigitalStarsLimitsDto>('GET', '/digital/stars/limits'),
   digitalCards: (category: string) => request<DigitalOfferDto[]>('GET', `/digital/cards/${encodeURIComponent(category)}`),
   digitalGames: (query: string) => request<DigitalGameDto[]>('GET', `/digital/games?${new URLSearchParams({ q: query })}`),
   digitalEditions: (appId: number) => request<DigitalEditionDto[]>('GET', `/digital/games/${appId}`),
@@ -99,7 +99,13 @@ export const api = {
 
   createOrder: (input: CreateOrderInput) => request<OrderDto>('POST', '/orders', input),
   orders: () => request<OrderDto[]>('GET', '/orders'),
+  orderHistory: (tab: OrderHistoryTab, cursor?: number) => {
+    const params = new URLSearchParams({ tab });
+    if (cursor !== undefined) params.set('cursor', String(cursor));
+    return request<OrderHistoryPage>('GET', `/orders/history?${params}`);
+  },
   order: (id: number) => request<OrderDto>('GET', `/orders/${id}`),
+  resumeStarsInvoice: (id: number) => request<OrderDto>('POST', `/orders/${id}/stars-invoice`),
   cancelOrder: (id: number) => request<OrderDto>('POST', `/orders/${id}/cancel`),
   delivery: (id: number) => request<DeliveryDto>('GET', `/orders/${id}/delivery`),
   confirmDownload: (id: number) => request<OrderDto>('POST', `/orders/${id}/confirm-download`),

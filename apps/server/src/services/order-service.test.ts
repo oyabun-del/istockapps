@@ -497,6 +497,18 @@ describe('OrderService payment webhooks', () => {
     expect(alerts[0]?.html).toContain('Платёж на проверке');
   });
 
+  it('records a refund received before payment exactly once and never opens delivery', async () => {
+    const order = await ctx.orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'SBP' });
+    const refund = { paymentId: order.paymentId!, status: 'REFUNDED' as const, amountKopecks: order.amountKopecks, isSandbox: false };
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, refund);
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, refund);
+    await ctx.orders.handlePaymentWebhook(order.paymentOrderId, { ...refund, status: 'PAID' });
+    expect(await ctx.repos.orders.findById(order.id)).toMatchObject({ status: 'refunded', paidAt: null });
+    expect(ctx.repos.orderEvents.events.filter((event) => event.type === 'refunded')).toHaveLength(1);
+    expect(await ctx.repos.stats.summary({ from: null, to: new Date(ctx.clock.now().getTime() + 1) }))
+      .toMatchObject({ refunds: 1, refundedKopecks: order.amountKopecks, paidOrders: 0 });
+  });
+
   it('handles refunds of paid orders and notifies admins', async () => {
     const paid = await createPaidOrder(ctx);
     await ctx.orders.handlePaymentWebhook(paid.paymentOrderId, {
@@ -656,6 +668,24 @@ describe('OrderService late payments and races', () => {
     ctx.payments.setStatus(order.paymentId as string, 'PAID');
 
     expect((await ctx.orders.getOrder(BUYER.id, order.id)).status).toBe('paid');
+  });
+
+  it('reaches the 101st unpaid invoice while the first hundred provider checks fail', async () => {
+    const orders = [];
+    for (let i = 0; i < 101; i++) {
+      orders.push(await ctx.orders.createOrder({ ...BUYER, id: 1000 + i }, { appIds: ['sberbank'], paymentMethod: 'SBP' }));
+    }
+    const last = orders[100]!;
+    const paid = ctx.payments.setStatus(last.paymentId!, 'PAID')!;
+    const check = vi.spyOn(ctx.payments, 'getPayment').mockImplementation(async (id) => {
+      if (id === last.paymentId) return paid;
+      throw new Error('provider timeout');
+    });
+    await ctx.orders.reconcilePayments();
+    ctx.clock.advance(PAYMENT_SYNC_INTERVAL_MS + 1);
+    await ctx.orders.reconcilePayments();
+    expect((await ctx.repos.orders.findById(last.id))?.status).toBe('paid');
+    expect(check.mock.calls[100]?.[0]).toBe(last.paymentId);
   });
 
   it('reconciles recent unpaid and cancelled orders in the background', async () => {

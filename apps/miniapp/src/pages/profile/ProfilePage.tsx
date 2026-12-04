@@ -1,4 +1,3 @@
-import { isPaidStatus } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
@@ -81,14 +80,14 @@ function Menu({ children }: { children: ReactNode }) {
 
 export function ProfilePage() {
   const { data: me } = useMe();
-  const orders = useQuery({ queryKey: queryKeys.orders, queryFn: api.orders });
+  const orders = useQuery({ queryKey: [...queryKeys.orders, 'profile'], queryFn: () => api.orderHistory('all') });
   const profile = getTelegramProfile();
 
   const name = me?.user.firstName ?? profile?.firstName ?? 'Гость';
   const username = me?.user.username ?? profile?.username;
   const photoUrl = me?.user.photoUrl ?? profile?.photoUrl;
-  const purchased = orders.data?.filter((order) => isPaidStatus(order.status)).length ?? 0;
-  const activated = orders.data?.filter((order) => order.status === 'completed').length ?? 0;
+  const purchased = orders.data?.counts.purchased ?? 0;
+  const activated = orders.data?.counts.activated ?? 0;
 
   return (
     <Page subtitle="Профиль">

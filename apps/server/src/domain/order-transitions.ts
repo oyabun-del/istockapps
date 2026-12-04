@@ -25,7 +25,7 @@ const ALLOWED_FROM: Record<OrderStatus, readonly OrderStatus[]> = {
   failed: ['awaiting_payment'],
   expired: ['awaiting_payment'],
   cancelled: ['awaiting_payment'],
-  refunded: ['paid', 'download_confirmed', 'credentials_issued', 'completed'],
+  refunded: ['awaiting_payment', 'failed', 'expired', 'cancelled', 'paid', 'download_confirmed', 'credentials_issued', 'completed'],
 };
 
 export function allowedSourcesFor(target: OrderStatus): readonly OrderStatus[] {

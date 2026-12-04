@@ -4,7 +4,6 @@ import playStationLogo from '../../assets/storefront/playstation-store.png';
 import pubgMobileLogo from '../../assets/storefront/pubg-mobile.webp';
 import robuxIcon from '../../assets/storefront/robux.svg';
 import steamLogo from '../../assets/storefront/steam.svg';
-import telegramLogo from '../../assets/storefront/telegram.svg';
 
 const CARD_SECTIONS = [
   { id: 'app-store', label: 'App Store & iTunes', description: 'Подарочные карты Apple', art: appleCard, icon: 'apps' },
@@ -15,7 +14,6 @@ const CARD_SECTIONS = [
 const SERVICE_SECTIONS = [
   { id: 'steam-topup', label: 'Пополнение Steam', description: 'На баланс аккаунта по логину', mode: 'topup', art: steamLogo, icon: 'credit_card' },
   { id: 'steam-gift', label: 'Игры Steam', description: 'Отправка игры подарком', mode: 'gift', art: steamLogo, icon: 'sports_esports' },
-  { id: 'telegram-stars', label: 'Telegram Stars', description: 'Зачисление по имени пользователя', mode: 'stars', art: telegramLogo, icon: 'auto_awesome' },
 ] as const;
 
 export function storefrontSections(catalog: DigitalCatalogDto | undefined) {

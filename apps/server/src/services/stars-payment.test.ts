@@ -25,6 +25,7 @@ function setup() {
   const ctx = createTestContext();
   const send = vi.fn().mockResolvedValue(undefined);
   const refund = vi.fn().mockResolvedValue(undefined);
+  const createInvoice = vi.fn(async (_order: unknown, payload: string) => payload.includes(':') ? 'https://t.me/$retry' : 'https://t.me/$test');
   const orders = new OrderService({
     ...ctx,
     notifications: new NotificationService({
@@ -32,7 +33,7 @@ function setup() {
     }),
     logger: silentLogger, now: ctx.clock.now, returnUrl: () => 'https://app.example',
     acceptSandboxPayments: false,
-    stars: { kopecksPerStar: 100, createInvoice: vi.fn().mockResolvedValue('https://t.me/$test'), refund },
+    stars: { kopecksPerStar: 100, createInvoice, refund },
   });
   return { ctx, orders, send, refund };
 }
@@ -67,6 +68,24 @@ it('reserves one checkout and sends one video when the verified charge arrives t
   await expect(orders.getOrder(BUYER.id, order.id)).resolves.toMatchObject({ status: 'paid', paymentId: 'charge' });
   const stats = await ctx.repos.stats.summary({ from: null, to: new Date(ctx.clock.now().getTime() + 1) });
   expect(stats).toMatchObject({ revenueKopecks: 0, revenueStars: payment.amount, starsOrders: 1 });
+});
+
+it('replaces a reserved invoice and accounts for late charges from either attempt', async () => {
+  const { ctx, orders, send } = setup();
+  const cart = { appIds: ['sberbank'], paymentMethod: 'XTR' as const };
+  const order = await orders.createOrder(BUYER, cart);
+  const old = { userId: BUYER.id, amount: order.amountStars!, currency: 'XTR', payload: order.paymentOrderId };
+  expect(await orders.approveStarsCheckout(old, 'lost')).toBe(true);
+  expect(await orders.createOrder(BUYER, cart)).toMatchObject({ id: order.id, paymentUrl: 'https://t.me/$retry' });
+  const fresh = { ...old, payload: old.payload + ':1' };
+  expect(await orders.approveStarsCheckout(old, 'lost')).toBe(false);
+  expect(await orders.approveStarsCheckout(fresh, 'new')).toBe(true);
+  await orders.receiveStarsPayment(old, 'late-charge', false);
+  await orders.receiveStarsPayment(fresh, 'another-charge', false);
+  await orders.receiveStarsPayment(fresh, 'another-charge', false);
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(ctx.repos.orderEvents.events.filter((event) => event.type === 'additional_stars_charge'))
+    .toMatchObject([{ data: { chargeId: 'another-charge' } }]);
 });
 
 it('settles and refunds a legacy digital Stars invoice without sending an installation video', async () => {

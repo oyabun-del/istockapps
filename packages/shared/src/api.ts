@@ -125,18 +125,10 @@ export interface AppDto {
 export type DigitalPurchaseInput =
   | { kind: 'card'; categoryId: string; cardId: string }
   | { kind: 'topup'; steamLogin: string; amount: string }
-  | { kind: 'stars'; username: string; quantity: number }
   | { kind: 'gift'; appId: number; subId: number; region: string; inviteUrl: string };
 export type DigitalProductKind = DigitalPurchaseInput['kind'];
 
 export const TELEGRAM_STARS_USERNAME_PATTERN = /^@?[A-Za-z0-9_]{5,32}$/;
-export const TELEGRAM_STARS_MAX_QUANTITY = 100_000;
-
-export interface DigitalStarsLimitsDto {
-  minQuantity: number;
-  maxQuantity: number;
-}
-
 export interface DigitalOfferDto {
   id: string;
   name: string;
@@ -173,6 +165,16 @@ export interface DigitalCheckoutInput {
   paymentMethod: typeof DIGITAL_PAYMENT_METHOD;
 }
 
+export const ORDER_HISTORY_TABS = ['all', 'active', 'archive'] as const;
+export type OrderHistoryTab = (typeof ORDER_HISTORY_TABS)[number];
+export type OrderHistoryCounts = Record<OrderHistoryTab | 'purchased' | 'activated', number>;
+
+export interface OrderHistoryPage {
+  orders: OrderDto[];
+  counts: OrderHistoryCounts;
+  nextCursor: number | null;
+}
+
 export interface OrderItemDto {
   id: string;
   name: string;
@@ -184,7 +186,7 @@ export interface OrderItemDto {
 export interface OrderDto {
   id: number;
   amountStars?: number;
-  digital?: { kind: DigitalPurchaseInput['kind']; needsReview: boolean };
+  digital?: { kind: DigitalProductKind | 'stars'; needsReview: boolean };
   status: OrderStatus;
   /** At least one app, in the order the buyer added them. */
   items: OrderItemDto[];

@@ -2,14 +2,13 @@ import { formatRub, isPaidStatus, type OrderDto } from '@istock/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { AppIconStack } from '../../components/ui/AppIconStack';
-import { Button } from '../../components/ui/Button';
+import { PayOrderButton } from '../../components/PayOrderButton';
 import { Icon } from '../../components/ui/Icon';
 import { useReorder } from '../../hooks/useReorder';
 import { useSecondsUntil } from '../../hooks/useSecondsUntil';
 import { formatCountdown, formatOrderDate, formatOrderTitle } from '../../lib/format';
 import type { IconName } from '../../lib/icons';
 import { ORDER_STATUS_META, isFreeOrder, type Tone } from '../../lib/order-status';
-import { openPaymentLink } from '../../lib/telegram';
 
 const DOT_CLASSES: Record<Tone, string> = {
   info: 'bg-secondary',
@@ -63,9 +62,9 @@ function Actions({ order }: { order: OrderDto }) {
   switch (order.status) {
     case 'awaiting_payment':
       return order.paymentUrl ? (
-        <Button isFullWidth icon="credit_card" onClick={() => openPaymentLink(order.paymentUrl as string, order.paymentMethod)}>
+        <PayOrderButton order={order} icon="credit_card">
           Оплатить {order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}
-        </Button>
+        </PayOrderButton>
       ) : (
         <ActionLink to={`/orders/${order.id}`} icon="chevron_right" isPrimary>
           Открыть заказ

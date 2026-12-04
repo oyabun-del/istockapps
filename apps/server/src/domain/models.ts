@@ -31,6 +31,9 @@ export interface Order {
   /** What the buyer pays (subtotal minus discount); checked against the payment. */
   amountKopecks: number;
   amountStars?: number;
+  starsCheckoutId?: string | null;
+  starsInvoiceVersion?: number;
+  nextPaymentSyncAt?: Date;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
   paymentId: string | null;
@@ -73,6 +76,7 @@ export type OrderPatch = Partial<
     | 'status'
     | 'paymentId'
     | 'paymentUrl'
+    | 'nextPaymentSyncAt'
     | 'paymentSyncedAt'
     | 'isSandbox'
     | 'deliveryRef'

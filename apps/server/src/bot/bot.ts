@@ -21,6 +21,7 @@ import {
 import { BOT_TEXT } from './texts.js';
 import { createInstructionVideo, type InstructionVideo } from './instruction-video.js';
 import type { OrderService } from '../services/order-service.js';
+import type { WataStore } from '../services/wata-store.js';
 
 const ORDER_PAYLOAD = /^\d+$/;
 const MENU_BUTTON_TEXT = 'Магазин';
@@ -51,6 +52,7 @@ export interface BotDeps {
   logger: Logger;
   /** Only these users may run admin commands; everyone else gets no answer. */
   adminIds?: readonly number[];
+  adminLink?: (id: number) => Promise<string | null>;
   /** null when the Install-IOS integration is off. */
   partnerAdmin?: Pick<PartnerAdminService, 'balanceText' | 'syncText'> | null;
   /** Admin broadcasts; absent in tests that do not need them. */
@@ -62,6 +64,7 @@ export interface BotDeps {
   instruction?: Pick<InstructionVideo, 'send'>;
   orders?: OrderService;
   starsSandbox?: boolean;
+  wata?: Pick<WataStore, 'review' | 'reviews'>;
 }
 
 export function createBot(token: string, sandbox = false): Bot {
@@ -200,6 +203,35 @@ export async function handleAdminCommand(
 }
 
 export function registerBotHandlers(bot: Bot, deps: BotDeps): void {
+  bot.command('admin', async (ctx) => {
+    if (ctx.chat?.type !== 'private' || !ctx.from || !deps.adminIds?.includes(ctx.from.id) || !deps.adminLink) return;
+    const url = await deps.adminLink(ctx.from.id);
+    if (url) await ctx.reply('Одноразовая ссылка действует 5 минут.', {
+      reply_markup: { inline_keyboard: [[{ text: 'Открыть админку', url }]] },
+    });
+  });
+  bot.command('wata', async (ctx) => {
+    if (ctx.chat?.type !== 'private' || !ctx.from || !deps.adminIds?.includes(ctx.from.id) || !deps.wata) return;
+    const parts = ctx.match.trim().split(/\s+/);
+    if (!ctx.match.trim()) {
+      const rows = await deps.wata.reviews();
+      await ctx.reply(rows.length ? rows.map((r) =>
+        `${r.id} · @${r.username} · ${r.count} Stars · ${r.amountKopecks / 100} ₽`).join('\n') : 'Заказов WATA на проверке нет.');
+      return;
+    }
+    const [action, id] = parts;
+    if (parts.length !== 2 || !id || !/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(id) ||
+      (action !== 'confirm' && action !== 'reject')) {
+      await ctx.reply('После проверки заказа отправьте /wata confirm <UUID> или /wata reject <UUID>.');
+      return;
+    }
+    try {
+      await deps.wata.review(id, action);
+      await ctx.reply('Решение передано WATA. Статус обновится после сверки.');
+    } catch {
+      await ctx.reply('Проверьте статус заказа в WATA перед повтором решения.');
+    }
+  });
   bot.on('pre_checkout_query', async (ctx) => {
     const query = ctx.preCheckoutQuery;
     const approved = await deps.orders?.approveStarsCheckout({
@@ -220,7 +252,7 @@ export function registerBotHandlers(bot: Bot, deps: BotDeps): void {
     if (ctx.chat.type !== 'private') return;
     await deps.orders?.receiveStarsRefund({
       userId: ctx.chat.id, amount: refund.total_amount, currency: refund.currency, payload: refund.invoice_payload,
-    }, refund.telegram_payment_charge_id);
+    }, refund.telegram_payment_charge_id, deps.starsSandbox ?? false);
   });
   bot.command('instruction', async (ctx) => {
     if (ctx.chat?.type !== 'private') return;
@@ -264,7 +296,7 @@ export function registerBotHandlers(bot: Bot, deps: BotDeps): void {
 }
 
 /** One-time setup on startup: menu button and command lists. Failures are logged, not fatal. */
-export async function configureBot(bot: Bot, deps: Pick<BotDeps, 'webAppUrl' | 'logger' | 'adminIds'>): Promise<void> {
+export async function configureBot(bot: Bot, deps: Pick<BotDeps, 'webAppUrl' | 'logger' | 'adminIds' | 'adminLink'>): Promise<void> {
   await configureAdminCommands(bot, deps);
   try {
     await bot.api.setMyCommands(PUBLIC_COMMANDS);
@@ -276,10 +308,11 @@ export async function configureBot(bot: Bot, deps: Pick<BotDeps, 'webAppUrl' | '
   }
 }
 
-async function configureAdminCommands(bot: Bot, deps: Pick<BotDeps, 'logger' | 'adminIds'>): Promise<void> {
+async function configureAdminCommands(bot: Bot, deps: Pick<BotDeps, 'logger' | 'adminIds' | 'adminLink'>): Promise<void> {
   const adminIds = deps.adminIds ?? [];
+  const commands = deps.adminLink ? [...ADMIN_COMMANDS, { command: 'admin', description: 'Веб-админка' }] : ADMIN_COMMANDS;
   const results = await Promise.allSettled(
-    adminIds.map((chatId) => bot.api.setMyCommands(ADMIN_COMMANDS, { scope: { type: 'chat', chat_id: chatId } })),
+    adminIds.map((chatId) => bot.api.setMyCommands(commands, { scope: { type: 'chat', chat_id: chatId } })),
   );
   results.forEach((result, index) => {
     if (result.status === 'rejected') {

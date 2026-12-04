@@ -236,49 +236,11 @@ it('distinguishes a Steam catalog error from an empty search and lets the buyer 
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
 
-it('shows delivered Stars separately from the CisPay total in rubles', async () => {
-  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
-  vi.spyOn(api, 'digitalStarsLimits').mockResolvedValue({ minQuantity: 50, maxQuantity: 300 });
-  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
-  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 50 ⭐', priceKopecks: 9901 });
-  renderWithProviders(<DigitalPage />, { route: '/digital', path: '/digital' });
-  await userEvent.click(await screen.findByRole('link', { name: 'Telegram Stars' }));
-  const recipient = await screen.findByLabelText('Получатель в Telegram');
-  await userEvent.type(recipient, 'Receiver');
-  await userEvent.click(await screen.findByRole('button', { name: '50 ★' }));
-  expect(screen.queryByRole('button', { name: '500 ★' })).not.toBeInTheDocument();
-  expect(screen.getByLabelText('Количество Stars к зачислению')).toHaveValue('50');
-  await userEvent.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  expect(await screen.findByText('Telegram Stars · 50 ⭐')).toBeInTheDocument();
-  const summary = screen.getByRole('region', { name: 'Итого' });
-  expect(summary).toHaveTextContent('К зачислению — 50 Stars');
-  expect(summary).toHaveTextContent(/К оплате .*₽/);
-  expect(await within(summary).findByText('СБП через CisPay')).toBeVisible();
-  expect(within(summary).queryByRole('radio', { name: 'Telegram Stars' })).not.toBeInTheDocument();
-  expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@receiver', quantity: 50 });
-  await userEvent.type(recipient, '2');
-  expect(screen.queryByRole('region', { name: 'Итого' })).not.toBeInTheDocument();
-});
-
-it('allows manual Stars orders when supplier limits cannot be loaded and identifies invalid recipients', async () => {
-  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['stars'], categories: [] });
-  vi.spyOn(api, 'digitalStarsLimits').mockRejectedValue(new ApiError('CATALOG_PROVIDER_ERROR', 'Недоступно', 502));
-  vi.spyOn(api, 'digitalPaymentMethods').mockResolvedValue([{ method: 'CISPAY_SBP' }]);
-  const quote = vi.spyOn(api, 'digitalQuote').mockResolvedValue({ name: 'Telegram Stars · 125 ⭐', priceKopecks: 10_000 });
-  const user = userEvent.setup();
+it('closes the old Stars deep link in the Mini App', async () => {
+  vi.spyOn(api, 'digitalCatalog').mockResolvedValue({ enabled: true, kinds: ['card'], categories: [pubg] });
   renderWithProviders(<DigitalPage />, { route: '/digital?service=telegram-stars', path: '/digital' });
-
-  const recipient = await screen.findByLabelText('Получатель в Telegram');
-  await user.type(recipient, '@bad');
-  await user.type(screen.getByLabelText('Количество Stars к зачислению'), '125');
-  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  expect(recipient).toHaveFocus();
-  expect(recipient).toHaveAttribute('aria-invalid', 'true');
-  expect(quote).not.toHaveBeenCalled();
-  await user.type(recipient, 'name');
-  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
-  expect(await screen.findByRole('region', { name: 'Итого' })).toHaveTextContent('@badname');
-  expect(quote).toHaveBeenCalledWith({ kind: 'stars', username: '@badname', quantity: 125 });
+  expect(await screen.findByRole('link', { name: /PUBG/ })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Выставить счёт' })).not.toBeInTheDocument();
 });
 
 it('explains unavailable payment and reuses the quote when a method returns', async () => {

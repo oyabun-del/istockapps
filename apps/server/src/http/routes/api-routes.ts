@@ -5,6 +5,7 @@ import {
   codeWaitParamSchema,
   createOrderSchema,
   orderIdParamSchema,
+  orderHistoryQuerySchema,
   promoCheckSchema,
   startCodeSchema,
 } from '@istock/shared/schemas';
@@ -142,9 +143,20 @@ export function registerApiRoutes(app: FastifyInstance, deps: ApiRoutesDeps): vo
     return ok(orders.map(toOrderDto));
   });
 
+  app.get('/orders/history', async (request) => {
+    const { tab, cursor } = parseInput(orderHistoryQuerySchema, request.query);
+    const page = await deps.orders.orderHistory(requireUser(request).id, tab, cursor);
+    return ok({ ...page, orders: page.orders.map(toOrderDto) });
+  });
+
   app.get('/orders/:id', async (request) => {
     const { id } = parseInput(orderIdParamSchema, request.params);
     return ok(toOrderDto(await deps.orders.getOrder(requireUser(request).id, id)));
+  });
+
+  app.post('/orders/:id/stars-invoice', { config: { rateLimit: ORDER_CREATE_RATE_LIMIT } }, async (request) => {
+    const { id } = parseInput(orderIdParamSchema, request.params);
+    return ok(toOrderDto(await deps.orders.resumeStarsInvoice(requireUser(request).id, id)));
   });
 
   app.post('/orders/:id/cancel', async (request) => {

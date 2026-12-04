@@ -1,5 +1,6 @@
 import type { Broadcast as BroadcastRow, Prisma, PrismaClient, User as UserRow } from '@prisma/client';
 import { PAID_STATUSES, type OrderStatus, type PaymentMethod } from '@istock/shared';
+import { allowedSourcesFor } from '../../domain/order-transitions.js';
 import { DRAFT_STATUSES } from '../../domain/broadcast-status.js';
 import { PROMO_PENDING_STATUSES } from '../../domain/promo.js';
 import type {
@@ -65,6 +66,9 @@ function toOrder(row: OrderRow): Order {
     paymentId: row.paymentId,
     paymentUrl: row.paymentUrl,
     paymentSyncedAt: row.paymentSyncedAt,
+    nextPaymentSyncAt: row.nextPaymentSyncAt,
+    starsInvoiceVersion: row.starsInvoiceVersion,
+    starsCheckoutId: row.starsCheckoutId,
     isSandbox: row.isSandbox,
     promoCodeId: row.promoCodeId,
     deliveryRef: row.deliveryRef,
@@ -148,14 +152,34 @@ function countPromoApps(db: Prisma.TransactionClient, promoCodeId: number, holdS
 class PrismaOrderRepository implements OrderRepository {
   constructor(private readonly db: PrismaClient) {}
 
-  async reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean> {
+  async reserveStarsCheckout(id: number, checkoutId: string, version: number): Promise<boolean> {
     const result = await this.db.order.updateMany({
-      where: { id, status: 'awaiting_payment', paymentMethod: 'XTR', OR: [
+      where: { id, starsInvoiceVersion: version, status: 'awaiting_payment', paymentMethod: 'XTR', OR: [
         { starsCheckoutId: null }, { starsCheckoutId: checkoutId },
       ] },
       data: { starsCheckoutId: checkoutId },
     });
     return result.count === 1;
+  }
+
+  async replaceStarsInvoice(id: number, version: number, url: string): Promise<Order | null> {
+    const changed = await this.db.order.updateMany({
+      where: { id, status: 'awaiting_payment', starsInvoiceVersion: version, starsCheckoutId: { not: null } },
+      data: { starsCheckoutId: null, starsInvoiceVersion: { increment: 1 }, paymentUrl: url },
+    });
+    return changed.count ? this.findById(id) : null;
+  }
+
+  async refund(id: number, paymentId: string, sandbox: boolean, at: Date): Promise<Order | null> {
+    return this.db.$transaction(async (tx) => {
+      const changed = await tx.order.updateMany({
+        where: { id, status: { in: [...allowedSourcesFor('refunded')] }, OR: [{ paymentId }, { paymentId: null }] },
+        data: { status: 'refunded', paymentId, isSandbox: sandbox },
+      });
+      if (!changed.count) return null;
+      await tx.orderEvent.create({ data: { orderId: id, type: 'refunded', eventKey: `refund:${id}`, createdAt: at } });
+      return toOrder(await tx.order.findUniqueOrThrow({ where: { id }, include: WITH_ITEMS }));
+    });
   }
 
   async create(order: NewOrder): Promise<Order> {
@@ -200,7 +224,7 @@ class PrismaOrderRepository implements OrderRepository {
         createdAt: { gt: createdAfter },
         items: { every: { appId: { in: [...appIds] } } },
       },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: PENDING_LOOKUP_LIMIT,
       include: WITH_ITEMS,
     });
@@ -218,10 +242,26 @@ class PrismaOrderRepository implements OrderRepository {
     return rows.map(toOrder);
   }
 
-  async listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, limit: number): Promise<Order[]> {
+  async historyPage(userId: number, statuses: readonly OrderStatus[], cursor: number | undefined, limit: number) {
+    const owner = { userId: BigInt(userId) };
+    const groupCounts = this.db.order.groupBy({ by: ['status'], where: owner, _count: true });
+    const [rows, counts] = await this.db.$transaction([
+      this.db.order.findMany({
+        where: { ...owner, status: { in: [...statuses] }, id: { lt: cursor } },
+        orderBy: { id: 'desc' }, take: limit, include: WITH_ITEMS,
+      }),
+      groupCounts,
+    ], { isolationLevel: 'RepeatableRead' });
+    return { page: rows.map(toOrder), totals: counts.map((row) => ({ status: row.status as OrderStatus, count: row._count })) };
+  }
+
+  async listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, due: Date, limit: number): Promise<Order[]> {
     const rows = await this.db.order.findMany({
-      where: { status: { in: [...statuses] }, paymentId: { not: null }, createdAt: { gt: createdAfter } },
-      orderBy: { createdAt: 'asc' },
+      where: {
+        status: { in: [...statuses] }, paymentMethod: { not: 'XTR' }, paymentId: { not: null },
+        nextPaymentSyncAt: { lte: due }, OR: [{ status: 'awaiting_payment' }, { createdAt: { gt: createdAfter } }],
+      },
+      orderBy: [{ nextPaymentSyncAt: 'asc' }, { id: 'asc' }],
       take: limit,
       include: WITH_ITEMS,
     });
@@ -279,6 +319,13 @@ class PrismaOrderEventRepository implements OrderEventRepository {
     await this.db.orderEvent.create({
       data: { orderId, type, data: data ? JSON.stringify(data) : null },
     });
+  }
+
+  async addOnce(orderId: number, type: string, key: string, data: Record<string, unknown>): Promise<boolean> {
+    const inserted = await this.db.orderEvent.createMany({
+      data: [{ orderId, type, eventKey: key, data: JSON.stringify(data) }], skipDuplicates: true,
+    });
+    return inserted.count === 1;
   }
 
   async has(orderId: number, type: string): Promise<boolean> {

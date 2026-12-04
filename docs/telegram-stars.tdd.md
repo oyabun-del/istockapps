@@ -24,7 +24,7 @@
 ## Настройки запуска
 
 - Укажите `TELEGRAM_STARS_KOPECKS_PER_STAR`, рассчитав стоимость одной Stars в копейках с учётом выплат и себестоимости. При `PAYMENT_PROVIDER=platega` витрина предлагает СБП через Platega и Telegram Stars. Режим `PAYMENT_PROVIDER=stars` оставляет только Stars. [Правила оплаты цифровых товаров внутри Telegram](https://core.telegram.org/bots/payments-stars)
-- `FAZERCARDS_PRODUCTS=card,topup,gift,stars` включает все разделы. Для работы витрины по-прежнему нужны ключ FazerCards и розничный курс. Раздел Telegram Stars открывается вместе с оплатой Stars.
+- С 3 декабря 2026 года покупка Stars доступна на отдельной веб-витрине WATA. Значение `stars` в старом `FAZERCARDS_PRODUCTS` при загрузке каталога пропускается. Для выдачи ранее оплаченных заказов продолжает работать FazerCards. [Настройка витрины](DEPLOY.md#wata-stars)
 - Используйте `TELEGRAM_STARS_SANDBOX=true` с отдельным тестовым ботом и тестовой базой. Тестовые платежи блокируют закупки FazerCards и выдачу через реальный Install‑iOS. Mock-выдачу приложений можно проверить отдельно.
 - Примените миграцию `20261201010000_stars_payments` перед запуском. Docker-образ включает исходный `apps/server/assets/instruction.mp4`, повторные отправки в рамках процесса используют Telegram `file_id`.
 - Для подтверждённого отказа FazerCards администратор в личном чате может вызвать `/refundstars <номер заказа> confirmed`. Возврат доступен для оплаченного заказа, переведённого на ручную сверку. Для покупателей доступна команда `/paysupport`. [Telegram Payments](https://core.telegram.org/bots/payments-stars)

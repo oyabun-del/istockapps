@@ -1,6 +1,6 @@
 import {
   DIGITAL_PAYMENT_METHOD, formatRub, STEAM_AMOUNT_PATTERN, STEAM_INVITE_PATTERN, STEAM_LOGIN_PATTERN,
-  STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB, TELEGRAM_STARS_MAX_QUANTITY, TELEGRAM_STARS_USERNAME_PATTERN,
+  STEAM_TOPUP_MAX_RUB, STEAM_TOPUP_MIN_RUB,
   type DigitalCardCategoryDto, type DigitalCheckoutInput, type DigitalGameDto, type DigitalPurchaseInput,
 } from '@istock/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,7 +22,6 @@ import { SteamGiftGamePicker } from './SteamGiftGamePicker';
 import { storefrontSections } from './storefront';
 
 const STEAM_AMOUNTS = [300, 500, 1000, 2500, 5000];
-const STAR_AMOUNTS = [50, 100, 250, 500, 1000];
 const STEAM_AMOUNT_HELP = `От ${formatRub(STEAM_TOPUP_MIN_RUB * 100)} до ${formatRub(STEAM_TOPUP_MAX_RUB * 100)} зачисления.`;
 type Section = {
   id: string;
@@ -50,10 +49,6 @@ function ProductIcon({ art, icon }: Pick<Section, 'art' | 'icon'>) {
       {art ? <img src={art} alt="" className="h-full w-full object-contain p-1.5" /> : <Icon name={icon} />}
     </span>
   );
-}
-
-function formatQuantity(quantity: number) {
-  return quantity.toLocaleString('ru-RU');
 }
 
 function pubgVersionLabel(category: DigitalCardCategoryDto) {
@@ -231,14 +226,10 @@ function DigitalForm({ section }: { section: Section }) {
   const [subId, setSubId] = useState(0);
   const [region, setRegion] = useState('');
   const [inviteUrl, setInviteUrl] = useState('');
-  const [username, setUsername] = useState('');
-  const [quantity, setQuantity] = useState('');
   const [attemptedQuote, setAttemptedQuote] = useState(false);
   const steamLoginField = useRef<HTMLInputElement>(null);
   const steamAmountField = useRef<HTMLInputElement>(null);
   const steamInviteField = useRef<HTMLInputElement>(null);
-  const usernameField = useRef<HTMLInputElement>(null);
-  const quantityField = useRef<HTMLInputElement>(null);
   const summaryHeading = useRef<HTMLHeadingElement>(null);
 
   const cards = useQuery({
@@ -249,12 +240,6 @@ function DigitalForm({ section }: { section: Section }) {
     queryKey: ['digital-editions', appId], queryFn: () => api.digitalEditions(appId), enabled: mode === 'gift' && appId > 0,
   });
   const methods = useQuery({ queryKey: queryKeys.digitalPaymentMethods, queryFn: api.digitalPaymentMethods });
-  const starsLimits = useQuery({
-    queryKey: ['digital-stars-limits'], queryFn: api.digitalStarsLimits, enabled: mode === 'stars', staleTime: 60_000, retry: false,
-  }).data;
-  const starsPresets = starsLimits
-    ? STAR_AMOUNTS.filter((preset) => preset >= starsLimits.minQuantity && preset <= starsLimits.maxQuantity)
-    : [];
   const regions = [...new Set(editions.data?.flatMap((edition) => edition.regions.map((offer) => offer.region)))];
   const regionalEditions = editions.data?.flatMap((edition) => {
     const offer = edition.regions.find((entry) => entry.region === region);
@@ -271,20 +256,11 @@ function DigitalForm({ section }: { section: Section }) {
     : Number(rubles) < STEAM_TOPUP_MIN_RUB || Number(rubles) > STEAM_TOPUP_MAX_RUB
       ? 'Введите сумму в указанном диапазоне.' : undefined;
   const inviteIssue = STEAM_INVITE_PATTERN.test(invitation) ? undefined : 'Вставьте полную ссылку-приглашение вида https://s.team/p/…/….';
-  const recipient = username.trim();
-  const usernameIssue = TELEGRAM_STARS_USERNAME_PATTERN.test(recipient) ? undefined
-    : 'Введите имя пользователя Telegram: от 5 до 32 латинских букв, цифр или знаков подчёркивания.';
-  const starsQuantity = Number(quantity);
-  const quantityIssue = /^\d+$/.test(quantity) && starsQuantity > 0 && starsQuantity <= TELEGRAM_STARS_MAX_QUANTITY
-    ? undefined : 'Введите допустимое целое количество Stars.';
   const purchase: DigitalPurchaseInput | null = mode === 'card'
     ? (cards.data?.some(({ id }) => id === cardId) ? { kind: 'card', categoryId: category, cardId } : null)
     : mode === 'topup'
       ? (!loginIssue && !amountIssue ? { kind: 'topup', steamLogin: login, amount: rubles } : null)
-      : mode === 'stars'
-        ? (!usernameIssue && !quantityIssue
-          ? { kind: 'stars', username: `@${recipient.replace(/^@/, '').toLowerCase()}`, quantity: starsQuantity } : null)
-        : (hasSelectedEdition && !inviteIssue
+      : (hasSelectedEdition && !inviteIssue
         ? { kind: 'gift', appId, subId, region, inviteUrl: invitation } : null);
 
   const quote = useMutation({
@@ -316,14 +292,11 @@ function DigitalForm({ section }: { section: Section }) {
   const quoteErrorCode = quote.error instanceof ApiError ? quote.error.code : undefined;
   const quoteLoginError = mode === 'topup' && quoteErrorCode === 'VALIDATION_ERROR';
   const quoteAmountError = mode === 'topup' && quoteErrorCode === 'ORDER_AMOUNT_TOO_LARGE';
-  const quoteQuantityError = mode === 'stars' && quoteErrorCode === 'VALIDATION_ERROR';
   const loginError = quoteLoginError ? errorMessage(quote.error) : attemptedQuote ? loginIssue : undefined;
   const amountError = quoteAmountError ? errorMessage(quote.error) : attemptedQuote ? amountIssue : undefined;
   const inviteError = attemptedQuote ? inviteIssue : undefined;
-  const usernameError = attemptedQuote ? usernameIssue : undefined;
-  const quantityError = quoteQuantityError ? errorMessage(quote.error) : attemptedQuote ? quantityIssue : undefined;
   const cardRegion = cardRegionLabel(categories.find(({ id }) => id === category)?.regionCode);
-  const canAskForQuote = mode === 'topup' || mode === 'stars' || (mode === 'gift' ? hasSelectedEdition : Boolean(purchase));
+  const canAskForQuote = mode === 'topup' || (mode === 'gift' ? hasSelectedEdition : Boolean(purchase));
   const canPay = methods.isSuccess && hasCispay;
   const paymentMethod = PAYMENT_METHOD_META[DIGITAL_PAYMENT_METHOD];
 
@@ -336,8 +309,7 @@ function DigitalForm({ section }: { section: Section }) {
   useEffect(() => {
     if (quoteLoginError) steamLoginField.current?.focus();
     if (quoteAmountError) steamAmountField.current?.focus();
-    if (quoteQuantityError) quantityField.current?.focus();
-  }, [quoteLoginError, quoteAmountError, quoteQuantityError]);
+  }, [quoteLoginError, quoteAmountError]);
 
   function resetQuote() {
     if (quote.data || quote.isError) quote.reset();
@@ -366,7 +338,6 @@ function DigitalForm({ section }: { section: Section }) {
           setAttemptedQuote(true);
           if (mode === 'topup') (loginIssue ? steamLoginField : steamAmountField).current?.focus();
           if (mode === 'gift') steamInviteField.current?.focus();
-          if (mode === 'stars') (usernameIssue ? usernameField : quantityField).current?.focus();
           return;
         }
         setAttemptedQuote(false);
@@ -453,51 +424,6 @@ function DigitalForm({ section }: { section: Section }) {
             </div>
           </>
         )}
-        {mode === 'stars' && (
-          <>
-            <div className={`${PANEL} space-y-3`}>
-              <label className={LABEL}>Получатель в Telegram
-                <input ref={usernameField} className={FIELD} value={username} placeholder="@username" maxLength={33}
-                  autoCapitalize="none" autoComplete="off" spellCheck={false} required aria-invalid={Boolean(usernameError)}
-                  aria-describedby={usernameError ? 'stars-username-help stars-username-error' : 'stars-username-help'}
-                  onChange={(event) => { resetQuote(); setUsername(event.target.value); }} />
-              </label>
-              <p id="stars-username-help" className="text-body-sm text-on-surface-variant">
-                Введите @username из профиля получателя.
-              </p>
-              {usernameError && <p id="stars-username-error" role="alert" className="text-body-sm text-error">{usernameError}</p>}
-              <FieldHelp title="Где найти @username?">
-                В Telegram откройте «Настройки» и найдите поле «Имя пользователя». Для другого получателя откройте его профиль.
-              </FieldHelp>
-            </div>
-            <div className={`${PANEL} space-y-3`}>
-              <label className={LABEL}>Количество Stars к зачислению
-                <input ref={quantityField} className={`${FIELD} h-16 text-center font-semibold tabular-nums [font-size:clamp(1.25rem,7vw,2rem)]`}
-                  value={quantity} inputMode="numeric" maxLength={6} placeholder="0 ★" required
-                  aria-invalid={Boolean(quantityError)}
-                  aria-describedby={[starsLimits && 'stars-quantity-help', quantityError && 'stars-quantity-error'].filter(Boolean).join(' ') || undefined}
-                  onChange={(event) => { resetQuote(); setQuantity(event.target.value); }} />
-              </label>
-              {starsLimits && (
-                <p id="stars-quantity-help" className="text-body-sm text-on-surface-variant">
-                  {formatQuantity(starsLimits.minQuantity)}–{formatQuantity(starsLimits.maxQuantity)} Stars
-                </p>
-              )}
-              {quantityError && <p id="stars-quantity-error" role="alert" className="text-body-sm text-error">{quantityError}</p>}
-              {starsPresets.length > 0 && (
-                <div role="group" aria-label="Быстрый выбор Stars" className="flex flex-wrap gap-1.5">
-                  {starsPresets.map((preset) => (
-                    <button key={preset} type="button" aria-pressed={starsQuantity === preset}
-                      className="digital-choice digital-amount-preset min-h-11 whitespace-nowrap px-1 text-label-md"
-                      onClick={() => { resetQuote(); setQuantity(String(preset)); }}>
-                      {formatQuantity(preset)} ★
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
         {mode === 'gift' && (
           <div className={`${PANEL} grid gap-4`}>
             <SteamGiftGamePicker game={game} onSelect={selectGame} />
@@ -538,7 +464,7 @@ function DigitalForm({ section }: { section: Section }) {
           </div>
         )}
         {failedQuery && <ErrorState message={errorMessage(failedQuery.error)} onRetry={() => void failedQuery.refetch()} />}
-        {quote.isError && !quoteLoginError && !quoteAmountError && !quoteQuantityError && (
+        {quote.isError && !quoteLoginError && !quoteAmountError && (
           <p role="alert" className="text-error">{errorMessage(quote.error)}</p>
         )}
         {!currentQuote && (mode !== 'card' || category) && (
@@ -572,18 +498,6 @@ function DigitalForm({ section }: { section: Section }) {
               </div>
             )}
             {mode === 'gift' && <p className="break-all text-body-sm">Получатель: {inviteUrl.trim()}</p>}
-            {currentQuote.purchase.kind === 'stars' && (
-              <div className="space-y-1">
-                <div className="flex flex-wrap items-center justify-between gap-x-2">
-                  <p className="min-w-0 break-all text-body-sm">Получатель — <strong>{currentQuote.purchase.username}</strong></p>
-                  <button type="button" className="min-h-11 text-label-lg text-[#a8c6ff]"
-                    onClick={() => usernameField.current?.focus()}>
-                    Изменить получателя
-                  </button>
-                </div>
-                <p className="text-body-sm">К зачислению — <strong>{formatQuantity(currentQuote.purchase.quantity)} Stars</strong></p>
-              </div>
-            )}
             <p className="digital-price-panel flex flex-wrap items-baseline justify-between gap-x-3 text-body-md text-slate-200">
               К оплате <strong className="text-headline-lg tabular-nums text-on-surface">{payable}</strong>
             </p>

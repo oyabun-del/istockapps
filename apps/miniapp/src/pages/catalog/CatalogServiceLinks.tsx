@@ -38,9 +38,8 @@ type Props = ReturnType<typeof storefrontSections> & { onAppsClick: () => void }
 export function CatalogServiceLinks({ services, cards, onAppsClick }: Props) {
   const steamServices = services.filter(({ mode }) => mode === 'topup' || mode === 'gift');
   const [steam] = steamServices;
-  const stars = services.find(({ mode }) => mode === 'stars');
   const orderedCards = CARD_ORDER.map((id) => cards.find((card) => card.id === id)).filter((card) => card !== undefined);
-  if (!steam && !stars && !orderedCards.length) return null;
+  if (!steam && !orderedCards.length) return null;
 
   return (
     <nav aria-labelledby="catalog-sections" className="mt-space-xl space-y-space-md">
@@ -63,7 +62,6 @@ export function CatalogServiceLinks({ services, cards, onAppsClick }: Props) {
           ))}
         </ul>
       )}
-      {stars && <ServiceCard {...stars} wide />}
     </nav>
   );
 }

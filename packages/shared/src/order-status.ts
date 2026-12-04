@@ -3,7 +3,7 @@
  *
  * awaiting_payment → paid → download_confirmed → credentials_issued → completed
  * awaiting_payment → failed | expired | cancelled (by the buyer)
- * paid.. → refunded
+ * Подтверждённый возврат завершает заказ, даже если уведомление об оплате ещё не пришло.
  */
 export const ORDER_STATUSES = [
   'awaiting_payment',

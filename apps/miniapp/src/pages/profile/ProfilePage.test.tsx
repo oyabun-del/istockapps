@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { api } from '../../lib/api';
+import { mockOrderHistory } from '../../test/order-history';
 import { queryKeys } from '../../lib/queries';
 import { ME, makeOrder, renderWithProviders } from '../../test/render';
 import { ProfilePage } from './ProfilePage';
@@ -14,7 +14,7 @@ function renderProfile(me = ME) {
 
 describe('ProfilePage', () => {
   it('shows who is signed in and real purchase counts', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([
+    mockOrderHistory([
       makeOrder({ id: 1, status: 'completed' }),
       makeOrder({ id: 2, status: 'paid' }),
       makeOrder({ id: 3, status: 'failed' }),
@@ -30,7 +30,7 @@ describe('ProfilePage', () => {
   });
 
   it('shows the app version at the bottom', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
 
     renderProfile();
 
@@ -38,7 +38,7 @@ describe('ProfilePage', () => {
   });
 
   it('opens support and the channel inside Telegram', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
     renderProfile();
@@ -52,7 +52,7 @@ describe('ProfilePage', () => {
   });
 
   it('shows the channel link and the subscription badge when the subscription is required', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
 
     renderProfile();
 
@@ -61,7 +61,7 @@ describe('ProfilePage', () => {
   });
 
   it('hides the channel link and the subscription badge when the subscription is turned off', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
 
     renderProfile({ ...ME, isSubscriptionRequired: false });
 
@@ -71,7 +71,7 @@ describe('ProfilePage', () => {
   });
 
   it('links to the terms and the privacy policy inside the app', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
 
     renderProfile();
 
@@ -80,7 +80,7 @@ describe('ProfilePage', () => {
   });
 
   it('never shows certificate, device profile or warranty claims', async () => {
-    vi.spyOn(api, 'orders').mockResolvedValue([]);
+    mockOrderHistory([]);
     const { container } = renderProfile();
 
     await screen.findByRole('button', { name: /Служба поддержки/ });

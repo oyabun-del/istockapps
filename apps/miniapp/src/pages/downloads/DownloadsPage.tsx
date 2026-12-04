@@ -1,5 +1,5 @@
-import { isTerminalStatus, type OrderDto } from '@istock/shared';
-import { useQuery } from '@tanstack/react-query';
+import type { OrderHistoryCounts, OrderHistoryTab } from '@istock/shared';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Page } from '../../components/layout/Page';
@@ -10,29 +10,26 @@ import { queryKeys } from '../../lib/queries';
 import { hapticImpact } from '../../lib/telegram';
 import { OrderCard } from './OrderCard';
 
-type TabId = 'all' | 'active' | 'archive';
+type TabId = OrderHistoryTab;
 
 type Tab = {
   id: TabId;
   label: string;
-  matches: (order: OrderDto) => boolean;
   empty: { title: string; text: string };
 };
 
 const NO_ORDERS = { title: 'Покупок пока нет', text: 'Выберите приложение в каталоге. После оплаты оно появится здесь.' };
 
 const TABS: readonly Tab[] = [
-  { id: 'all', label: 'Все', matches: () => true, empty: NO_ORDERS },
+  { id: 'all', label: 'Все', empty: NO_ORDERS },
   {
     id: 'active',
     label: 'Активные',
-    matches: (order) => !isTerminalStatus(order.status),
     empty: { title: 'Активных заказов нет', text: 'Здесь будут заказы, которые ждут оплаты или активации.' },
   },
   {
     id: 'archive',
     label: 'Архив',
-    matches: (order) => isTerminalStatus(order.status),
     empty: { title: 'Архив пуст', text: 'Сюда попадают активированные и закрытые заказы.' },
   },
 ];
@@ -44,12 +41,12 @@ function resolveTab(value: string | null): Tab {
   return TABS.find((tab) => tab.id === value) ?? (TABS[0] as Tab);
 }
 
-function TabBar({ active, orders, onSelect }: { active: TabId; orders: OrderDto[]; onSelect: (id: TabId) => void }) {
+function TabBar({ active, counts, onSelect }: { active: TabId; counts: OrderHistoryCounts; onSelect: (id: TabId) => void }) {
   return (
     <div role="tablist" aria-label="Фильтр заказов" className="grid grid-cols-3 gap-1 rounded-full bg-surface-container-lowest p-1">
       {TABS.map((tab) => {
         const isActive = tab.id === active;
-        const count = orders.filter(tab.matches).length;
+        const count = counts[tab.id];
         return (
           <button
             key={tab.id}
@@ -80,11 +77,16 @@ function TabBar({ active, orders, onSelect }: { active: TabId; orders: OrderDto[
 }
 
 export function DownloadsPage() {
-  const orders = useQuery({ queryKey: queryKeys.orders, queryFn: api.orders });
   const [params, setParams] = useSearchParams();
   const tab = resolveTab(params.get('tab'));
-  const all = orders.data ?? [];
-  const visible = all.filter(tab.matches);
+  const orders = useInfiniteQuery({
+    queryKey: [...queryKeys.orders, 'history', tab.id],
+    queryFn: ({ pageParam }) => api.orderHistory(tab.id, pageParam),
+    initialPageParam: undefined as number | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+  });
+  const counts = orders.data?.pages[0]?.counts;
+  const visible = orders.data?.pages.flatMap((page) => page.orders) ?? [];
 
   const selectTab = (id: TabId) => setParams(id === 'all' ? {} : { tab: id }, { replace: true });
 
@@ -102,7 +104,7 @@ export function DownloadsPage() {
       )}
       {orders.isError && <ErrorState message={errorMessage(orders.error)} onRetry={() => void orders.refetch()} />}
 
-      {orders.data && all.length === 0 && (
+      {counts?.all === 0 && (
         <EmptyState
           icon="download_for_offline"
           title={NO_ORDERS.title}
@@ -115,9 +117,9 @@ export function DownloadsPage() {
         />
       )}
 
-      {all.length > 0 && (
+      {counts && counts.all > 0 && (
         <div className="flex flex-col gap-space-md">
-          <TabBar active={tab.id} orders={all} onSelect={selectTab} />
+          <TabBar active={tab.id} counts={counts} onSelect={selectTab} />
           {visible.length === 0 && <EmptyState icon="download_for_offline" title={tab.empty.title} text={tab.empty.text} />}
           <AnimatePresence mode="popLayout" initial={false}>
             {visible.map((order) => (
@@ -133,6 +135,11 @@ export function DownloadsPage() {
               </motion.div>
             ))}
           </AnimatePresence>
+          {orders.hasNextPage && (
+            <button type="button" disabled={orders.isFetchingNextPage} onClick={() => void orders.fetchNextPage()}>
+              {orders.isFetchingNextPage ? 'Загрузка…' : 'Показать ещё'}
+            </button>
+          )}
         </div>
       )}
     </Page>

@@ -1,3 +1,4 @@
+import { ORDER_HISTORY_TABS } from './api.js';
 import { z } from 'zod';
 import {
   ACTIVE_PAYMENT_METHODS,
@@ -39,6 +40,11 @@ export const promoCheckSchema: z.ZodType<PromoCheckInput> = z.object({ code: pro
 export const catalogQuerySchema: z.ZodType<CatalogQuery> = z.object({
   q: z.string().trim().max(100).optional(),
   category: z.string().trim().max(64).optional(),
+});
+
+export const orderHistoryQuerySchema = z.object({
+  tab: z.enum(ORDER_HISTORY_TABS).default('all'),
+  cursor: z.coerce.number().int().positive().max(2147483647).optional(),
 });
 
 export const orderIdParamSchema = z.object({

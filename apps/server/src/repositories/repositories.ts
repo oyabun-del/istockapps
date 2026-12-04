@@ -28,12 +28,18 @@ export interface OrderRepository {
   create(order: NewOrder): Promise<Order>;
   findById(id: number): Promise<Order | null>;
   findByPaymentOrderId(paymentOrderId: string): Promise<Order | null>;
-  reserveStarsCheckout(id: number, checkoutId: string): Promise<boolean>;
+  reserveStarsCheckout(id: number, checkoutId: string, version: number): Promise<boolean>;
+  replaceStarsInvoice(id: number, version: number, url: string): Promise<Order | null>;
+  refund(id: number, paymentId: string, sandbox: boolean, at: Date): Promise<Order | null>;
   /** Newest unpaid order with a payment link for exactly this set of apps (order of ids does not matter). */
   findPendingForApps(userId: number, appIds: readonly string[], createdAfter: Date): Promise<Order | null>;
   listByUser(userId: number, limit: number): Promise<Order[]>;
-  /** Orders with a payment in one of `statuses`, created after `createdAfter`, oldest first. */
-  listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, limit: number): Promise<Order[]>;
+  historyPage(userId: number, statuses: readonly OrderStatus[], cursor: number | undefined, limit: number): Promise<{
+    page: Order[];
+    totals: { status: OrderStatus; count: number }[];
+  }>;
+  /** Due provider checks ordered by next attempt. Closed invoices are eligible within the late-payment window. */
+  listForPaymentSync(statuses: readonly OrderStatus[], createdAfter: Date, due: Date, limit: number): Promise<Order[]>;
   /** Unconditional field update (never changes status). */
   update(id: number, patch: Omit<OrderPatch, 'status'>): Promise<Order>;
   /** Sets `codeReceivedAt` only if it is still empty; null when another request set it first. */
@@ -62,6 +68,7 @@ export interface CodeWaitAttemptRepository {
 
 export interface OrderEventRepository {
   add(orderId: number, type: string, data?: Record<string, unknown>): Promise<void>;
+  addOnce(orderId: number, type: string, key: string, data: Record<string, unknown>): Promise<boolean>;
   has(orderId: number, type: string): Promise<boolean>;
 }
 

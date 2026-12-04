@@ -2,6 +2,7 @@ import type { OrderDto, PaymentMethod } from '@istock/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
+import { PayOrderButton } from '../../components/PayOrderButton';
 import { Badge } from '../../components/ui/Badge';
 import { Button } from '../../components/ui/Button';
 import { Icon } from '../../components/ui/Icon';
@@ -11,7 +12,7 @@ import { formatCountdown } from '../../lib/format';
 import { REVEAL } from '../../lib/motion';
 import { PAYMENT_METHOD_META, PAYMENT_PROCESSORS } from '../../lib/order-status';
 import { ORDER_POLL_MS, queryKeys } from '../../lib/queries';
-import { hapticImpact, hapticNotify, openPaymentLink } from '../../lib/telegram';
+import { hapticImpact, hapticNotify } from '../../lib/telegram';
 
 /** Under two minutes the timer turns red: the buyer should finish now or start over. */
 const URGENT_SECONDS = 120;
@@ -142,9 +143,9 @@ export function AwaitingPayment({ order, isRefreshing, onRefresh }: Props) {
       </section>
 
       {order.paymentUrl && (
-        <Button size="lg" isFullWidth icon={method.icon} onClick={() => openPaymentLink(order.paymentUrl as string, order.paymentMethod, onRefresh)}>
+        <PayOrderButton size="lg" order={order} icon={method.icon} onClose={onRefresh}>
           {method.payLabel}
-        </Button>
+        </PayOrderButton>
       )}
       <Button variant="secondary" size="lg" isFullWidth icon="refresh" isLoading={isRefreshing} onClick={onRefresh}>
         Проверить статус платежа

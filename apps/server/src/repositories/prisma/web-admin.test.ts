@@ -47,6 +47,12 @@ it.skipIf(!url)('pages mixed orders at the same timestamp and returns provider d
     expect((await view.detail('fazer', String(fazer.id)))?.events.map((event) => event.type)).toEqual([
       'fazer_supplier_failed', 'fazer_review',
     ]);
+    await view.recordDeliveryIssue(install.id, 'delivery', 'installios_delivery_unavailable');
+    const problem = await view.detail('install', String(install.id));
+    expect(problem).toMatchObject({ issue: 'installios_delivery_unavailable', error: true });
+    await view.recordDeliveryIssue(install.id, 'delivery', null);
+    expect(await view.detail('install', String(install.id))).toMatchObject({ issue: null,
+      events: [{ type: 'installios_delivery_unavailable' }] });
   } finally {
     await db.$disconnect();
   }

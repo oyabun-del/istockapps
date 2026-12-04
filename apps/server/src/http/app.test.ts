@@ -67,6 +67,31 @@ afterEach(async () => {
   await app.close();
 });
 
+it('reports polling readiness separately from HTTP liveness', async () => {
+  let ready = false;
+  await app.close();
+  app = await buildApp(baseDeps({ pollingReady: () => ready }));
+  expect((await app.inject('/health')).statusCode).toBe(200);
+  expect((await app.inject('/ready')).statusCode).toBe(503);
+  ready = true;
+  expect((await app.inject('/ready')).statusCode).toBe(200);
+});
+
+it('paginates buyer history and finds an active order beyond the first 50 orders', async () => {
+  const active = await ctx.orders.createOrder(BUYER, { appIds: ['sberbank'], paymentMethod: 'SBP' });
+  const archived = { ...active, status: 'completed' as const };
+  for (let i = 0; i < 51; i++) await ctx.repos.orders.create({ ...archived, paymentOrderId: `closed-${i}` });
+  await ctx.orders.createOrder(OTHER_USER, { appIds: ['tbank'], paymentMethod: 'SBP' });
+  const history = async (query: string) => (await app.inject({ url: '/api/orders/history?' + query, headers: authHeader() })).json().data;
+  const first = await history('tab=all');
+  expect(first.orders).toHaveLength(50);
+  expect(first.counts).toMatchObject({ all: 52, active: 1, archive: 51 });
+  expect((await history('tab=active')).orders).toMatchObject([{ id: active.id }]);
+  const second = await history('tab=all&cursor=' + first.nextCursor);
+  expect(second.orders.map((order: { id: number }) => order.id)).toEqual([active.id + 1, active.id]);
+  expect(second.nextCursor).toBeNull();
+});
+
 describe('auth and subscription gate', () => {
   it('rejects requests without initData', async () => {
     const response = await app.inject({ method: 'GET', url: '/api/catalog/apps' });
@@ -174,21 +199,19 @@ describe('catalog', () => {
 describe('digital checkout through HTTP', () => {
   const purchase = { kind: 'card', categoryId: 'pubg_mobile', cardId: 'uc60' };
   const cards = vi.fn().mockResolvedValue([{ card_id: 'uc60', name: '60 UC', price_usd: '1' }]);
-  const starsRate = vi.fn();
 
   beforeEach(async () => {
     await app.close();
     const cardCategories = vi.fn().mockResolvedValue([
       { category_id: 'category_jp', name: 'Apple Gift Card | JP' },
     ]);
-    starsRate.mockReset().mockResolvedValue({ price_per_star: '0.02', min_amount: 50, max_amount: 125_000 });
     const shop = new DigitalShop({
       cardCategories, cards, games: vi.fn().mockResolvedValue([
         { appid: 42, name: 'Test game' }, { appid: 43, name: 'Another game' },
       ]), canRefill: vi.fn().mockResolvedValue(true), rubRate: vi.fn().mockResolvedValue(100),
       editions: vi.fn().mockResolvedValue([{ sub_id: 17, name: 'Standard', regions: [{ region: 'KZ', price: '1' }] }]),
     },
-      100, 0, ['card', 'topup', 'gift', 'stars'], starsRate);
+      100, 0, ['card', 'topup', 'gift']);
     app = await buildApp(baseDeps({ digital: {
       shop,
       readCodes: vi.fn().mockResolvedValue(['PRIVATE-CODE']),
@@ -205,16 +228,19 @@ describe('digital checkout through HTTP', () => {
     expect(invalid.json()).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
   });
 
-  it('exposes Stars quantity limits without using cached limits to approve the quote', async () => {
+  it('rejects new Mini App Stars quotes and CisPay orders before calling the supplier', async () => {
     const headers = authHeader();
     const limits = await app.inject({ method: 'GET', url: '/api/digital/stars/limits', headers });
-    expect(limits.json()).toMatchObject({ success: true, data: { minQuantity: 50, maxQuantity: 100_000 } });
+    expect(limits.statusCode).toBe(404);
 
-    starsRate.mockResolvedValue({ price_per_star: '0.02', min_amount: 100, max_amount: 125_000 });
     const quote = await app.inject({ method: 'POST', url: '/api/digital/quote', headers,
       payload: { purchase: { kind: 'stars', username: '@receiver', quantity: 50 } },
     });
     expect(quote.json()).toMatchObject({ success: false, error: { code: 'VALIDATION_ERROR' } });
+    const order = await app.inject({ method: 'POST', url: '/api/digital/orders', headers,
+      payload: { purchase: { kind: 'stars', username: '@receiver', quantity: 50 },
+        paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 10_000 } });
+    expect(order.statusCode).toBe(400);
   });
 
   it('lists a supplier region and quotes the exact category chosen on the storefront', async () => {
@@ -246,7 +272,6 @@ describe('digital checkout through HTTP', () => {
   it.each([
     { kind: 'topup', steamLogin: 'buyer', amount: '100.00' },
     { kind: 'gift', appId: 42, subId: 17, region: 'KZ', inviteUrl: 'https://s.team/p/a/b' },
-    { kind: 'stars', username: '@receiver', quantity: 50 },
   ])('opens a CisPay invoice for $kind', async (purchase) => {
     const response = await app.inject({ method: 'POST', url: '/api/digital/orders', headers: authHeader(),
       payload: { purchase, paymentMethod: 'CISPAY_SBP', expectedTotalKopecks: 10_000 },
@@ -693,7 +718,7 @@ describe('Platega callback', () => {
     expect((await ctx.repos.orders.findById(order.id))?.status).toBe('paid');
   });
 
-  it('does not pay an order when the API says the money was already returned', async () => {
+  it('records a confirmed chargeback even when no paid callback arrived', async () => {
     const { order } = await appWithPlatega(() => statusResponse('CHARGEBACKED'));
 
     const response = await app.inject({
@@ -704,7 +729,8 @@ describe('Platega callback', () => {
     });
 
     expect(response.statusCode).toBe(200);
-    expect((await ctx.repos.orders.findById(order.id))?.status).toBe('awaiting_payment');
+    expect((await ctx.repos.orders.findById(order.id))?.status).toBe('refunded');
+    expect(await ctx.repos.orderEvents.has(order.id, 'refunded')).toBe(true);
   });
 
   it('asks Platega to retry when the API cannot confirm the payment', async () => {

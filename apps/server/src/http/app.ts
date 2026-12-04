@@ -1,4 +1,6 @@
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import cors from '@fastify/cors';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
@@ -21,6 +23,9 @@ import { registerAdminRoutes, type AdminRoutesDeps } from './routes/admin-routes
 import { registerDigitalRoutes, type DigitalRoutesDeps } from './routes/digital-routes.js';
 import { devRoutes } from './routes/dev-routes.js';
 import { webhookRoutes } from './routes/webhook-routes.js';
+import { wataStorefront, wataWebhook } from './routes/wata-routes.js';
+import type { WataStore } from '../services/wata-store.js';
+import type { WataStars } from '../providers/wata-stars.js';
 
 const GLOBAL_RATE_LIMIT = { max: 120, timeWindow: '1 minute' };
 const BODY_LIMIT_BYTES = 64 * 1024;
@@ -44,6 +49,7 @@ const MINIAPP_CSP = [
 
 export interface AppDeps {
   botToken: string;
+  pollingReady?: () => boolean;
   /** Reverse proxies in front of the app; 0 disables X-Forwarded-For trust. */
   trustProxyHops?: number;
   devUserId?: number;
@@ -63,10 +69,12 @@ export interface AppDeps {
   checkout: CheckoutGate;
   delivery: DeliveryService;
   digital?: DigitalRoutesDeps;
+  wata?: { store: WataStore; api: WataStars; publicUrl: string };
   subscription: SubscriptionService;
   /** Built Mini App to serve from "/", if present. */
   miniappDir?: string | null;
   admin?: AdminRoutesDeps;
+  adminDir?: string | null;
 }
 
 export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger): Promise<FastifyInstance> {
@@ -87,6 +95,10 @@ export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger
   });
 
   app.get('/health', async () => ok({ status: 'ok' }));
+  app.get('/ready', async (_request, reply) => {
+    const ready = deps.pollingReady?.() ?? true;
+    return reply.code(ready ? 200 : 503).send(ok({ polling: ready ? 'ready' : 'unavailable' }));
+  });
 
   await app.register(
     async (api) => {
@@ -99,9 +111,27 @@ export async function buildApp(deps: AppDeps, loggerInstance?: FastifyBaseLogger
 
   await app.register(webhookRoutes, { prefix: '/webhooks', sources: deps.paymentWebhooks, orders: deps.orders });
   if (deps.admin) await app.register(registerAdminRoutes, { ...deps.admin, prefix: '/api/admin' });
+  if (deps.wata) {
+    await app.register(wataStorefront, { ...deps.wata, support: deps.links.supportUrl });
+    await app.register(wataWebhook, deps.wata);
+  }
 
   if (deps.mockPayments) {
     await app.register(devRoutes, { prefix: '/dev', payments: deps.mockPayments, orders: deps.orders });
+  }
+
+  if (deps.admin && deps.adminDir && existsSync(join(deps.adminDir, 'index.html'))) {
+    const index = await readFile(join(deps.adminDir, 'index.html'), 'utf8');
+    if (existsSync(join(deps.adminDir, 'assets'))) {
+      await app.register(fastifyStatic, { root: join(deps.adminDir, 'assets'), prefix: '/admin/assets/', decorateReply: false });
+    }
+    app.get('/admin', async (_request, reply) => reply.redirect('/admin/'));
+    for (const path of ['/admin/', '/admin/orders', '/admin/orders/:source/:id', '/admin/pricing']) {
+      app.get(path, async (_request, reply) => reply.type('text/html').headers({
+        'cache-control': 'no-store',
+        'content-security-policy': "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+      }).send(index));
+    }
   }
 
   if (deps.miniappDir && existsSync(deps.miniappDir)) {

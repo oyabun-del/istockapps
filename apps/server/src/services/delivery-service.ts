@@ -31,6 +31,9 @@ const CREDENTIAL_STATUSES: readonly OrderStatus[] = ['download_confirmed', 'cred
 
 const NO_ACCESS_MESSAGE = 'Доступ к аккаунту сейчас недоступен. Обновите страницу: если идёт подбор замены, он займёт немного времени.';
 
+export type DeliveryStep = 'delivery' | 'credentials' | 'code_wait_start' | 'code_wait_status';
+type DeliveryIssue = `installios_${DeliveryStep}_${'unavailable' | 'expired' | 'revoked' | 'rate_limit'}`;
+
 export interface DeliveryServiceDeps {
   repos: Repositories;
   delivery: DeliveryProvider;
@@ -39,6 +42,7 @@ export interface DeliveryServiceDeps {
   /** The limits the cart promises (env); an order that reports others is logged once per distinct pair. */
   expectedLimits?: DeliveryLimits;
   allowSandboxStarsDelivery?: boolean;
+  reportIssue?: (orderId: number, step: DeliveryStep, issue: DeliveryIssue | null) => Promise<void>;
   now?: () => Date;
 }
 
@@ -72,7 +76,10 @@ export class DeliveryService {
   async getDelivery(userId: number, orderId: number): Promise<DeliveryDto> {
     const order = await this.getAppOrder(userId, orderId);
     if (!isPaidStatus(order.status)) throw new AppError('INVALID_STATE', 'Заказ ещё не оплачен');
-    return toDeliveryDto(await this.refresh(order), this.now());
+    const snapshot = await this.refresh(order);
+    const current = await this.getAppOrder(userId, orderId);
+    if (!isPaidStatus(current.status)) throw new AppError('INVALID_STATE', NO_ACCESS_MESSAGE);
+    return toDeliveryDto(snapshot, this.now());
   }
 
   async confirmDownload(userId: number, orderId: number): Promise<Order> {
@@ -101,13 +108,19 @@ export class DeliveryService {
       });
       if (updated) await this.recordEvent(order.id, 'credentials_issued');
     }
+    const current = await this.getAppOrder(userId, orderId);
+    if (current.status !== 'credentials_issued' && current.status !== 'completed') {
+      throw new AppError('INVALID_STATE', NO_ACCESS_MESSAGE);
+    }
     return { groups: groups.map(({ groupId, login, password }) => ({ groupId, login, password })) };
   }
 
   /** Turns on the wait for a code; only after that may the buyer request the code on the iPhone. */
   async startCode(userId: number, orderId: number, groupId: string): Promise<CodeWaitDto> {
     const order = await this.codeOrder(userId, orderId);
-    return this.codeStarts.run(`${order.id}:${groupId}`, () => this.startCodeWait(order, groupId));
+    const wait = await this.codeStarts.run(`${order.id}:${groupId}`, () => this.startCodeWait(order, groupId));
+    if (wait.code) await this.codeOrder(userId, orderId);
+    return wait;
   }
 
   private async startCodeWait(order: Order, groupId: string): Promise<CodeWaitDto> {
@@ -152,6 +165,7 @@ export class DeliveryService {
     const wait = await this.pollWait(order, waitId);
     await this.saveExpiry(order, wait.orderExpiresAt);
     if (wait.status === 'succeeded') await this.markCodeStepDone(order, 'code_received');
+    if (wait.code) await this.codeOrder(userId, orderId);
     return toCodeWaitDto(wait, attempt.groupId);
   }
 
@@ -300,12 +314,23 @@ export class DeliveryService {
     await this.deps.repos.orders.update(order.id, { deliveryExpiresAt: expiresAt });
   }
 
-  private async callProvider<T>(order: Order, step: string, call: () => Promise<T>): Promise<T> {
+  private async callProvider<T>(order: Order, step: DeliveryStep, call: () => Promise<T>): Promise<T> {
     try {
-      return await call();
+      const result = await call();
+      await this.reportIssue(order.id, step, null);
+      return result;
     } catch (error: unknown) {
+      const reason = error instanceof DeliveryExpiredError ? 'expired' : error instanceof DeliveryAccessRevokedError ? 'revoked'
+        : error instanceof DeliveryRateLimitedError ? 'rate_limit' : 'unavailable';
+      await this.reportIssue(order.id, step, `installios_${step}_${reason}`);
       throw this.toAppError(order, step, error);
     }
+  }
+
+  private async reportIssue(orderId: number, step: DeliveryStep, issue: DeliveryIssue | null): Promise<void> {
+    await this.deps.reportIssue?.(orderId, step, issue).catch(() => {
+      this.deps.logger.warn({ orderId, step }, 'Could not record delivery diagnostics');
+    });
   }
 
   private toAppError(order: Order, step: string, error: unknown): AppError {

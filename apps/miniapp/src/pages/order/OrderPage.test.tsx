@@ -60,6 +60,17 @@ describe('OrderPage while unpaid', () => {
     expect(open).toHaveBeenCalledWith('https://pay.example.com/7', '_blank', 'noopener,noreferrer');
   });
 
+  it('opens the current Telegram invoice when the buyer retries from the order page', async () => {
+    const order = { ...unpaidOrder(), paymentMethod: 'XTR' as const, amountStars: 100 };
+    vi.spyOn(api, 'order').mockResolvedValue(order);
+    const resume = vi.spyOn(api, 'resumeStarsInvoice').mockResolvedValue({ ...order, paymentUrl: 'https://t.me/$fresh' });
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    renderOrder();
+    await userEvent.click(await screen.findByRole('button', { name: 'Оплатить Stars' }));
+    expect(resume).toHaveBeenCalledWith(order.id);
+    expect(open).toHaveBeenCalledWith('https://t.me/$fresh', '_blank', 'noopener,noreferrer');
+  });
+
   it('checks the payment status on demand', async () => {
     const order = vi.spyOn(api, 'order').mockResolvedValue(unpaidOrder());
 

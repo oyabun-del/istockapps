@@ -31,6 +31,21 @@ async function orderWithCredentials(service = ctx.deliveryService) {
 }
 
 describe('DeliveryService happy path (mock provider)', () => {
+  it.each([false, true])('withholds credentials if a refund arrives during a read (already issued: %s)', async (issued) => {
+    const paid = await createPaidOrder(ctx);
+    await ctx.deliveryService.confirmDownload(BUYER.id, paid.id);
+    if (issued) await ctx.deliveryService.getCredentials(BUYER.id, paid.id);
+    const read = ctx.delivery.getCredentials.bind(ctx.delivery);
+    vi.spyOn(ctx.delivery, 'getCredentials').mockImplementationOnce(async (ref) => {
+      const credentials = await read(ref);
+      await ctx.orders.handlePaymentWebhook(paid.paymentOrderId, {
+        paymentId: paid.paymentId!, status: 'REFUNDED', amountKopecks: paid.amountKopecks, isSandbox: false,
+      });
+      return credentials;
+    });
+    await expect(ctx.deliveryService.getCredentials(BUYER.id, paid.id)).rejects.toMatchObject({ code: 'INVALID_STATE' });
+  });
+
   it('walks the order from delivery links to completion', async () => {
     const paid = await createPaidOrder(ctx);
 

@@ -68,6 +68,17 @@ describe('automatic digital fulfillment', () => {
     expect(store.save).toHaveBeenCalledWith(current, expect.objectContaining({ state: 'processing', ref: 'ord-42', nextAt: expect.any(Date) }));
   });
 
+  it('finishes a pre-migration Stars purchase using the original FazerCards order reference', async () => {
+    const current: DigitalJob = { ...job, request: { kind: 'stars', username: '@receiver', quantity: 50 },
+      ref: 'ord-42', state: 'processing' };
+    const { worker, api, store } = setup(current);
+    api.status.mockResolvedValue({ id: 'ord-42', status: 'completed' });
+    await worker.reconcile();
+    expect(api.submit).not.toHaveBeenCalled();
+    expect(api.status).toHaveBeenCalledExactlyOnceWith('ord-42');
+    expect(store.save).toHaveBeenCalledWith(current, { state: 'completed', ref: 'ord-42', nextAt: null });
+  });
+
   it('requests a review after a supplier refund', async () => {
     const current: DigitalJob = { ...job, state: 'processing', ref: 'ord-42' };
     const { worker, api, review } = setup(current);

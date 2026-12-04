@@ -48,7 +48,7 @@ export class PrismaDigitalJobs implements DigitalJobs {
       where: { id: job.id, status: 'paid', digitalNextAt: job.leaseUntil,
         digitalState: job.state === 'queued' ? 'submitting' : job.state },
       data: {
-        digitalState: result.state, digitalRef: result.ref, digitalNextAt: result.nextAt,
+        digitalState: result.state, digitalRef: result.ref, digitalNextAt: result.nextAt, adminDigitalIssue: result.issue ?? null,
         ...(result.state === 'completed' && { status: 'completed', completedAt: new Date() }),
       },
     });

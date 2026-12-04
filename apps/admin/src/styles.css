@@ -124,6 +124,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .price-field input, .price-field select { width: 100%; }
 .pricing-layout hr { border: 0; border-top: 1px solid var(--line); margin: 1.3rem 0; }
 .publish-actions { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.25rem; }
+.publication { margin-bottom: .85rem; }
 .draft { margin-top: 1.3rem; }
 .preview-result { margin-top: 1.2rem; padding-top: .05rem; border-top: 1px solid var(--line); }
 .price-preview form button { margin-top: .6rem; }
@@ -131,7 +132,7 @@ tbody tr:last-child td { border-bottom: 0; }
 .preview-result dd { font-variant-numeric: tabular-nums; }
 .history-table { min-width: 570px; }
 
-@media (max-width: 1170px) {
+@media (max-width: 1375px) {
   .has-detail .orders-table { min-width: 0; }
   .has-detail .orders-table th:last-child, .has-detail .orders-table td:last-child { display: none; }
   .has-detail th, .has-detail td { padding-inline: .5rem; }

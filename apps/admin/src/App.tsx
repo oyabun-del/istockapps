@@ -1,10 +1,12 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useRef } from 'react';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import { AdminApiError, api } from './api.js';
 import { OrdersPage } from './OrdersPage.js';
 import { PricingPage } from './PricingPage.js';
 
 export function App({ loginToken = null }: { loginToken?: string | null }) {
+  const pendingToken = useRef(loginToken);
   const session = useQuery({
     queryKey: ['session'], retry: false, refetchInterval: 60_000,
     queryFn: async () => {
@@ -12,8 +14,10 @@ export function App({ loginToken = null }: { loginToken?: string | null }) {
         return await api<{ adminId: number }>('/session');
       } catch (error) {
         if (!(error instanceof AdminApiError) || error.status !== 401) throw error;
-        if (!loginToken) return null;
-        await api('/session', { token: loginToken });
+        if (!pendingToken.current) return null;
+        const token = pendingToken.current;
+        pendingToken.current = null;
+        await api('/session', { token });
         return api<{ adminId: number }>('/session');
       }
     },

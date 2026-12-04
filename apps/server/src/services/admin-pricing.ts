@@ -1,5 +1,5 @@
 import { MARKUP_CATEGORIES, type MarkupCategory, type PriceAudit, type PriceChange, type PriceEdit, type PriceRules } from '@istock/shared';
-import type { PriceRevision } from '@istock/shared';
+import type { PriceHistoryQuery, PriceRevision } from '@istock/shared';
 import { AppError } from '../lib/app-error.js';
 
 export type { PriceRevision } from '@istock/shared';
@@ -7,7 +7,7 @@ export type { PriceRevision } from '@istock/shared';
 export interface PriceRevisionStore {
   latest(): Promise<PriceRevision | null>;
   insert(revision: PriceRevision): Promise<boolean>;
-  history(before?: number): Promise<PriceAudit[]>;
+  history(query?: PriceHistoryQuery): Promise<PriceAudit[]>;
 }
 
 export function appPrice(rules: PriceRules, id: string): number | undefined {
@@ -75,7 +75,7 @@ export class Pricing {
     return revision;
   }
 
-  history(before?: number): Promise<PriceAudit[]> {
-    return this.store.history(before);
+  history(query?: PriceHistoryQuery): Promise<PriceAudit[]> {
+    return this.store.history(query);
   }
 }

@@ -19,6 +19,7 @@ x-dev: &dev
     - node_modules:/app/node_modules
     - server_modules:/app/apps/server/node_modules
     - miniapp_modules:/app/apps/miniapp/node_modules
+    - admin_modules:/app/apps/admin/node_modules
     - shared_modules:/app/packages/shared/node_modules
     - pnpm_store:/pnpm/store
 
@@ -84,5 +85,6 @@ volumes:
   node_modules:
   server_modules:
   miniapp_modules:
+  admin_modules:
   shared_modules:
   pnpm_store:

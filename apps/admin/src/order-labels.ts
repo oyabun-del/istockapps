@@ -19,6 +19,14 @@ export const issueLabel: Record<string, string> = {
   wata_create_uncertain: 'Проверьте создание счёта в WATA', wata_create_refused: 'WATA отклонила создание счёта',
   wata_unavailable: 'WATA временно недоступна', wata_review: 'WATA ожидает решения по оплате',
 };
+
+const installSteps = { delivery: 'выдаче', credentials: 'получении данных активации', code_wait_start: 'запросе кода', code_wait_status: 'проверке кода' };
+for (const [step, label] of Object.entries(installSteps)) {
+  issueLabel[`installios_${step}_unavailable`] = `Install‑IOS недоступен при ${label}`;
+  issueLabel[`installios_${step}_expired`] = `Срок истёк при ${label}`;
+  issueLabel[`installios_${step}_revoked`] = `Доступ отозван при ${label}`;
+  issueLabel[`installios_${step}_rate_limit`] = `Лимит запросов при ${label}`;
+}
 export const eventLabel: Record<string, string> = {
   ...issueLabel, created: 'Заказ создан', paid: 'Оплата подтверждена', completed: 'Заказ выполнен',
   failed: 'Заказ завершился ошибкой', expired: 'Срок оплаты истёк', cancelled: 'Заказ отменён', refunded: 'Платёж возвращён',

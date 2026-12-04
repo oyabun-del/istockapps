@@ -1,4 +1,4 @@
-import { MARKUP_CATEGORIES, MAX_ORDER_TOTAL_KOPECKS, type AdminPricing, type MarkupCategory,
+import { ADMIN_PRICE_PAGE_SIZE, MARKUP_CATEGORIES, MAX_ORDER_TOTAL_KOPECKS, type AdminPricing, type MarkupCategory,
   type PriceAudit, type PriceEdit, type PricePreview, type PriceRevision, type PriceSample } from '@istock/shared';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
@@ -58,7 +58,8 @@ function displayRule(key: string, value: number | null) {
 
 export function PricingPage() {
   const [params, setParams] = useSearchParams();
-  const config = useQuery({ queryKey: ['pricing'], queryFn: () => api<AdminPricing>('/pricing') });
+  const [published, setPublished] = useState<number | null>(null);
+  const config = useQuery({ queryKey: ['pricing'], queryFn: () => api<AdminPricing>('/pricing'), refetchOnWindowFocus: false });
   const requested = params.get('tab');
   const current = config.data;
   const section: Section = requested && Object.hasOwn(sections, requested) ? requested as Section
@@ -69,11 +70,15 @@ export function PricingPage() {
       <button key={key} type="button" aria-pressed={section === key} onClick={() => setParams({ tab: key })}>{name}</button>)}</div>
     {config.isPending && <p className="empty" role="status">Загружаем настройки цен…</p>}
     {config.isError && <p className="notice" role="alert">{config.error.message} <button type="button" onClick={() => void config.refetch()}>Повторить</button></p>}
-    {current && <PricingEditor key={current.version} config={current} section={section} reload={() => config.refetch()} />}
+    {published === current?.version && <p role="status" className="text-success publication">Цены опубликованы.</p>}
+    {current && <PricingEditor key={current.version} config={current} section={section} reload={() => config.refetch()}
+      onPublished={setPublished} onEdit={() => setPublished(null)} />}
   </section>;
 }
 
-function PricingEditor({ config, section, reload }: { config: AdminPricing; section: Section; reload: () => Promise<unknown> }) {
+function PricingEditor({ config, section, reload, onPublished, onEdit }: {
+  config: AdminPricing; section: Section; reload: () => Promise<unknown>; onPublished: (version: number) => void; onEdit: () => void;
+}) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<Draft>({});
   const [app, setApp] = useState(config.apps[0]?.id ?? '');
@@ -91,12 +96,15 @@ function PricingEditor({ config, section, reload }: { config: AdminPricing; sect
       client.invalidateQueries({ queryKey: ['price-history'] });
       setDraft({});
       preview.reset();
+      onPublished(revision.version);
     },
   });
   const field = (key: string) => {
     const saved = config.rules[key];
     return { value: draft[key] ?? (saved === undefined ? '' : String(saved / 100)), invalid: invalid.has(key),
-      onChange: (value: string) => { setDraft((previous) => ({ ...previous, [key]: value })); preview.reset(); publish.reset(); } };
+      onChange: (value: string) => {
+        setDraft((previous) => ({ ...previous, [key]: value })); preview.reset(); publish.reset(); onEdit();
+      } };
   };
   const appOptions = config.apps.filter(({ id, name }) => `${name} ${id}`.toLowerCase().includes(appSearch.toLowerCase()));
   const appKey = 'install.app.' + app;
@@ -129,6 +137,7 @@ function PricingEditor({ config, section, reload }: { config: AdminPricing; sect
         {!config.apps.length && <p className="muted">Каталог приложений сейчас недоступен.</p>}
         {app && <>
           <PriceInput label="Индивидуальная цена, ₽" {...field(appKey)} placeholder="Используется базовая цена" />
+          <p className="muted">Действует {config.rules[appKey] === undefined ? 'базовая' : 'индивидуальная'} цена · {rub(config.rules[appKey] ?? config.rules['install.default'] ?? 0)}</p>
           <button type="button" className="quiet" disabled={!field(appKey).value} onClick={() => field(appKey).onChange('')}>Использовать базовую цену</button>
         </>}
       </>}
@@ -140,6 +149,7 @@ function PricingEditor({ config, section, reload }: { config: AdminPricing; sect
           {MARKUP_CATEGORIES.filter((key) => key !== 'telegram_stars').map((key) => <option key={key} value={key}>{categories[key]}</option>)}
         </select></label>
         <PriceInput label="Наценка категории, %" {...field(categoryKey)} placeholder="Используется общая наценка" />
+        <p className="muted">Действует {config.rules[categoryKey] === undefined ? 'общая' : 'категорийная'} наценка · {(config.rules[categoryKey] ?? config.rules['fazer.default'] ?? 0) / 100}%</p>
         <button type="button" className="quiet" disabled={!field(categoryKey).value} onClick={() => field(categoryKey).onChange('')}>Использовать общую наценку</button>
       </>}
       {section === 'wata' && <>
@@ -159,7 +169,6 @@ function PricingEditor({ config, section, reload }: { config: AdminPricing; sect
       </div>
       {publish.error && <p role="alert" className="notice danger">{publish.error.message}{publish.error instanceof AdminApiError && publish.error.status === 409 &&
         <> <button type="button" onClick={() => void reload()}>Обновить правила</button></>}</p>}
-      {publish.isSuccess && <p role="status" className="text-success">Цены опубликованы.</p>}
     </section>
     <section className="price-preview" aria-label="Предпросмотр цены">
       <h2>Предпросмотр цены</h2>
@@ -201,28 +210,39 @@ function Preview({ result }: { result: PricePreview }) {
 }
 
 function PriceHistory({ config }: { config: AdminPricing }) {
-  const [filter, setFilter] = useState('');
+  const [key, setKey] = useState('');
   const [since, setSince] = useState('');
+  const keys = new Set(['install.default', 'fazer.default', 'wata.markup', ...Object.keys(config.rules),
+    ...config.apps.map((app) => 'install.app.' + app.id), ...MARKUP_CATEGORIES.map((category) => 'fazer.category.' + category)]);
+  const from = since ? new Date(since + 'T00:00:00') : null;
   const history = useInfiniteQuery({
-    queryKey: ['price-history'], initialPageParam: 0,
-    queryFn: ({ pageParam }) => api<PriceAudit[]>('/pricing/history' + (pageParam ? `?before=${pageParam}` : '')),
-    getNextPageParam: (last) => last.length === 50 ? last.at(-1)?.version : undefined,
+    queryKey: ['price-history', key, since], initialPageParam: 0,
+    queryFn: ({ pageParam }) => {
+      const search = new URLSearchParams();
+      if (pageParam) search.set('before', String(pageParam));
+      if (key) search.set('key', key);
+      if (from && Number.isFinite(from.getTime())) search.set('from', from.toISOString());
+      return api<PriceAudit[]>('/pricing/history?' + search.toString());
+    },
+    getNextPageParam: (last) => last.length === ADMIN_PRICE_PAGE_SIZE ? last.at(-1)?.version : undefined,
   });
   const rows = history.data?.pages.flatMap((page) => page.flatMap((revision) => revision.changes
     .map((change) => ({ ...change, at: revision.at, actor: revision.actor, version: revision.version })))) ?? [];
-  const matching = rows.filter((row) => (!since || new Date(row.at) >= new Date(since + 'T00:00:00')) &&
-    ruleName(config, row.key).toLowerCase().includes(filter.toLowerCase()));
+  if (key) keys.add(key);
+  for (const row of rows) keys.add(row.key);
   return <section aria-label="История цен">
     <div className="filters">
-      <label>Правило <input type="search" value={filter} onChange={(e) => setFilter(e.target.value)} /></label>
+      <label>Правило <select value={key} onChange={(e) => setKey(e.target.value)}>
+        <option value="">Все</option>{[...keys].map((rule) => <option key={rule} value={rule}>{ruleName(config, rule)}</option>)}
+      </select></label>
       <label>С даты <input type="date" value={since} onChange={(e) => setSince(e.target.value)} /></label>
     </div>
     {history.isPending && <p className="empty" role="status">Загружаем историю…</p>}
     {history.isError && <p role="alert" className="notice">{history.error.message} <button onClick={() => void history.refetch()}>Повторить</button></p>}
-    {history.isSuccess && !matching.length && <p className="empty">В загруженной истории нет подходящих изменений.</p>}
-    {matching.length > 0 && <div className="table-region"><table className="history-table">
+    {history.isSuccess && !rows.length && <p className="empty">В истории нет подходящих изменений.</p>}
+    {rows.length > 0 && <div className="table-region"><table className="history-table">
       <thead><tr><th>Правило</th><th>Было</th><th>Стало</th><th>Автор</th><th>Время</th></tr></thead>
-      <tbody>{matching.map((row) => <tr key={`${row.version}-${row.key}`}><td>{ruleName(config, row.key)}</td>
+      <tbody>{rows.map((row) => <tr key={`${row.version}-${row.key}`}><td>{ruleName(config, row.key)}</td>
         <td>{displayRule(row.key, row.before)}</td><td>{displayRule(row.key, row.after)}</td><td>{row.actor}</td>
         <td className="numeric">{date(row.at)}</td></tr>)}</tbody>
     </table></div>}

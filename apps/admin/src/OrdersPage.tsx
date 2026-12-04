@@ -164,6 +164,7 @@ function OrderDetail({ source, id, search }: { source: string; id: string; searc
         {order.username && <><dt>{order.source === 'wata' ? 'Получатель' : 'Покупатель'}</dt><dd>@{order.username}</dd></>}
         {order.buyerId && <><dt>Telegram ID</dt><dd className="numeric">{order.buyerId}</dd></>}
         <dt>Статус источника</dt><dd>{order.rawStatus}</dd>
+        <dt>Создан</dt><dd className="numeric">{date(order.createdAt)}</dd>
         <dt>Обновлён</dt><dd className="numeric">{date(order.updatedAt)}</dd>
         {order.nextCheckAt && <><dt>Следующая сверка</dt><dd className="numeric">{date(order.nextCheckAt)}</dd></>}
         {order.deadline && <><dt>Срок выдачи</dt><dd className="numeric">{date(order.deadline)}</dd></>}

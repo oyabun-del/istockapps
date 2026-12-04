@@ -1,4 +1,4 @@
-import type { AdminPricing, PriceAudit, PriceEdit, PricePreview, PriceRevision, PriceSample } from '@istock/shared';
+import type { AdminPricing, PriceAudit, PriceEdit, PriceHistoryQuery, PricePreview, PriceRevision, PriceSample } from '@istock/shared';
 import { AppError } from '../lib/app-error.js';
 import type { CatalogProvider } from '../providers/catalog/catalog-provider.js';
 import { wataRetailPrice, type WataStars } from '../providers/wata-stars.js';
@@ -9,7 +9,7 @@ export interface AdminPricingService {
   read(): Promise<AdminPricing>;
   preview(version: number, edits: readonly PriceEdit[], sample: PriceSample): Promise<PricePreview>;
   publish(actor: number, version: number, edits: readonly PriceEdit[]): Promise<PriceRevision>;
-  history(before?: number): Promise<PriceAudit[]>;
+  history(query?: PriceHistoryQuery): Promise<PriceAudit[]>;
 }
 
 export function createAdminPricing(
@@ -24,7 +24,7 @@ export function createAdminPricing(
         enabled: { install: catalog !== null, wata: wata !== null, fazer: rates.fazerRubPerUsd !== null } };
     },
     publish: (actor, version, edits) => pricing.publish(actor, version, edits),
-    history: (before) => pricing.history(before),
+    history: (query) => pricing.history(query),
     async preview(version, edits, sample) {
       const { current, rules } = await pricing.draft(version, edits);
       const at = new Date().toISOString();

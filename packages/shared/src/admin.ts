@@ -48,6 +48,8 @@ export type PriceRules = Record<string, number>;
 export type PriceEdit = { key: string; value: number | null };
 export type PriceChange = { key: string; before: number | null; after: number | null };
 export type PriceAudit = { version: number; actor: string | null; at: string; changes: PriceChange[] };
+export const ADMIN_PRICE_PAGE_SIZE = 30;
+export type PriceHistoryQuery = { before?: number; key?: string; from?: string };
 export type PriceRevision = PriceAudit & { rules: PriceRules };
 export type AdminPricing = PriceRevision & {
   apps: { id: string; name: string }[];

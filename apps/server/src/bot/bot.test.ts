@@ -67,6 +67,36 @@ it('sends the video on /instruction in a private chat without requiring a purcha
   expect(send).toHaveBeenCalledExactlyOnceWith(BUYER.id);
 });
 
+it('issues the browser link only for an allowlisted user in a private chat', async () => {
+  const bot = new Bot('test-token', { botInfo: {
+    id: 1, first_name: 'Shop', username: 'test_bot', is_bot: true, can_join_groups: true,
+    can_read_all_group_messages: false, supports_inline_queries: false, can_connect_to_business: false,
+    has_main_web_app: true, has_topics_enabled: false, allows_users_to_create_topics: false,
+    can_manage_bots: false, supports_join_request_queries: false,
+  } });
+  const send = vi.fn();
+  bot.api.config.use(async (previous, method, payload, signal) => {
+    if (method !== 'sendMessage') return previous(method, payload, signal);
+    send(payload);
+    return { ok: true, result: {} as never };
+  });
+  const url = 'https://shop.example.com/admin/#login=fixture';
+  const adminLink = vi.fn().mockResolvedValue(url);
+  registerBotHandlers(bot, { ...deps, adminIds: [BUYER.id], adminLink });
+  for (const [id, privateChat] of [[BUYER.id + 1, true], [BUYER.id, false], [BUYER.id, true]] as const) {
+    await bot.handleUpdate({ update_id: id, message: {
+      message_id: 1, date: 1, chat: privateChat ? { id, type: 'private', first_name: 'Buyer' }
+        : { id: -10, type: 'group', title: 'Group' },
+      from: { id, first_name: 'Buyer', is_bot: false }, text: '/admin',
+      entities: [{ type: 'bot_command', offset: 0, length: 6 }],
+    } });
+  }
+  expect(adminLink).toHaveBeenCalledExactlyOnceWith(BUYER.id);
+  expect(send).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ reply_markup: {
+    inline_keyboard: [[{ text: 'Открыть админку', url }]],
+  } }));
+});
+
 describe('/start', () => {
   it('asks to subscribe first and saves the user', async () => {
     const { context, reply } = fakeContext();

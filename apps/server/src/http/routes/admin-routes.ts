@@ -34,7 +34,8 @@ const pricingPreview = priceDraft.extend({ sample: z.discriminatedUnion('kind', 
   z.object({ kind: z.literal('wata'), username: z.string().regex(/^@?[A-Za-z0-9_]{5,32}$/).transform((value) => value.replace(/^@/, '')),
     count: z.number().int().min(50).max(50_000) }),
 ]) });
-const auditQuery = z.object({ before: z.coerce.number().int().positive().max(2_147_483_647).optional() });
+const auditQuery = z.object({ before: z.coerce.number().int().positive().max(2_147_483_647).optional(),
+  key: z.string().min(1).max(180).optional(), from: z.iso.datetime().optional() });
 
 export interface AdminRoutesDeps {
   origin: string;
@@ -108,7 +109,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminRoute
     });
     app.get('/pricing/history', async (request) => {
       await adminId(request);
-      return ok(await pricing.history(parseInput(auditQuery, request.query).before));
+      return ok(await pricing.history(parseInput(auditQuery, request.query)));
     });
     app.post('/pricing', async (request) => {
       const actor = await adminId(request);

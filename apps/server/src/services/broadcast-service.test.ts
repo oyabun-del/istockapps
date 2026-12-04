@@ -35,7 +35,9 @@ beforeEach(async () => {
 });
 
 function message(messageId: number, patch: Partial<IncomingMessage> = {}): IncomingMessage {
-  return { chatId: ADMIN, messageId, text: 'Привет', mediaGroupId: null, ...patch };
+  const text = 'text' in patch ? patch.text : 'Привет';
+  const content = 'content' in patch ? patch.content : text !== undefined ? { kind: 'text' as const, text } : null;
+  return { chatId: ADMIN, messageId, text, content, mediaGroupId: null, ...patch };
 }
 
 async function draftWithContent(): Promise<number> {
@@ -70,10 +72,16 @@ describe('BroadcastService draft', () => {
   it('shows the message exactly as users will get it and saves it', async () => {
     const id = await draftWithContent();
 
-    expect(telegram.copies[0]).toEqual({ chatId: ADMIN, source: { chatId: ADMIN, messageId: 100 }, keyboard: [] });
+    expect(telegram.copies[0]).toEqual({
+      chatId: ADMIN,
+      source: { chatId: ADMIN, messageId: 100 },
+      content: { kind: 'text', text: 'Привет' },
+      keyboard: [],
+    });
     expect(await repos.broadcasts.findById(id)).toMatchObject({
       status: 'draft',
       source: { chatId: ADMIN, messageId: 100 },
+      content: { kind: 'text', text: 'Привет' },
     });
     expect(FakeBroadcastTelegram.actions(telegram.texts.at(-1)?.keyboard)).toEqual([
       `bc:edit:${id}`,
@@ -81,6 +89,24 @@ describe('BroadcastService draft', () => {
       `bc:send:${id}`,
       `bc:cancel:${id}`,
     ]);
+  });
+
+  it('saves custom emoji entities and warns on preview if Telegram downgraded them', async () => {
+    await service.begin(ADMIN);
+    telegram.outcomes.set(ADMIN, [{ kind: 'sent', customEmojiDropped: true }]);
+    const content = {
+      kind: 'text' as const,
+      text: '🔥 Скидки',
+      entities: [
+        { type: 'custom_emoji' as const, offset: 0, length: 2, custom_emoji_id: '5368324170671202286' },
+        { type: 'bold' as const, offset: 3, length: 6 },
+      ],
+    };
+
+    await service.handleMessage(ADMIN, message(100, { text: content.text, content }));
+
+    expect(await repos.broadcasts.findOpenDraft(ADMIN)).toMatchObject({ status: 'draft', content });
+    expect(telegram.texts.at(-1)?.html).toContain('Telegram Premium');
   });
 
   it('leaves other messages alone once the draft has content', async () => {
@@ -138,6 +164,23 @@ describe('BroadcastService buttons', () => {
     expect(telegram.copies.at(-1)).toMatchObject({ source: { messageId: 100 }, keyboard });
     expect(await repos.broadcasts.findById(id)).toMatchObject({ status: 'draft', buttons: keyboard });
     expect(FakeBroadcastTelegram.actions(telegram.texts.at(-1)?.keyboard)).toContain(`bc:clear:${id}`);
+  });
+
+  it('attaches custom emoji icons parsed from button entities', async () => {
+    const id = await draftWithContent();
+    await service.handleAction(ADMIN, id, 'buttons', PANEL_MESSAGE);
+
+    await service.handleMessage(
+      ADMIN,
+      message(101, {
+        text: '🔥 Магазин - shop',
+        entities: [{ type: 'custom_emoji', offset: 0, length: 2, custom_emoji_id: '5368324170671202286' }],
+      }),
+    );
+
+    const keyboard = [[{ kind: 'web_app', text: 'Магазин', url: WEBAPP, iconCustomEmojiId: '5368324170671202286' }]];
+    expect(telegram.copies.at(-1)).toMatchObject({ keyboard });
+    expect(await repos.broadcasts.findById(id)).toMatchObject({ status: 'draft', buttons: keyboard });
   });
 
   it('points to the broken line', async () => {

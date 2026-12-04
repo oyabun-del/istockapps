@@ -323,6 +323,7 @@ class MemoryBroadcastRepository implements BroadcastRepository {
       id: this.nextId++,
       authorId,
       status: 'awaiting_content',
+      content: null,
       source: null,
       buttons: [],
       progressMessageId: null,

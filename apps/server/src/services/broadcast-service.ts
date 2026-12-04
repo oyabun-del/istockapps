@@ -1,10 +1,19 @@
 import { parseBroadcastButtons } from '../domain/broadcast-buttons.js';
 import { DRAFT_STATUSES } from '../domain/broadcast-status.js';
-import type { Broadcast, BroadcastButton, BroadcastPatch, BroadcastStatus, Keyboard, MessageRef } from '../domain/models.js';
+import type {
+  Broadcast,
+  BroadcastButton,
+  BroadcastContent,
+  BroadcastEntity,
+  BroadcastPatch,
+  BroadcastStatus,
+  Keyboard,
+  MessageRef,
+} from '../domain/models.js';
 import { AppError, getErrorMessage } from '../lib/app-error.js';
 import type { Logger } from '../lib/logger.js';
 import type { BroadcastRepository, UserRepository } from '../repositories/repositories.js';
-import type { BroadcastTelegram, CopyOutcome } from './broadcast-port.js';
+import type { BroadcastPayload, BroadcastTelegram, CopyOutcome } from './broadcast-port.js';
 import type { BroadcastRunner } from './broadcast-runner.js';
 import { BROADCAST_KEYBOARD, BROADCAST_TEXT, type BroadcastAction } from './broadcast-ui.js';
 
@@ -12,6 +21,10 @@ import { BROADCAST_KEYBOARD, BROADCAST_TEXT, type BroadcastAction } from './broa
 export interface IncomingMessage extends MessageRef {
   /** Text or caption; buttons are read from it. */
   text?: string;
+  /** Formatting and custom emoji entities from text/caption (used for button icons). */
+  entities?: readonly BroadcastEntity[];
+  /** Extracted content snapshot for direct send*; null/undefined falls back to copyMessage. */
+  content?: BroadcastContent | null;
   /** Set for every part of an album. */
   mediaGroupId: string | null;
 }
@@ -99,12 +112,16 @@ export class BroadcastService {
       return;
     }
     const source = { chatId: message.chatId, messageId: message.messageId };
-    const outcome = await this.preview(adminId, source, draft.buttons);
+    const content = message.content ?? null;
+    const outcome = await this.preview(adminId, { source, content }, draft.buttons);
     if (outcome.kind !== 'sent') {
       await this.deps.telegram.sendText(adminId, BROADCAST_TEXT.copyFailed(failureReason(outcome)));
       return;
     }
-    await this.showPanel(await this.moveTo(draft, ['awaiting_content'], 'draft', { source }));
+    await this.showPanel(
+      await this.moveTo(draft, ['awaiting_content'], 'draft', { source, content }),
+      outcome.customEmojiDropped,
+    );
   }
 
   private async acceptButtons(draft: Broadcast, message: IncomingMessage): Promise<void> {
@@ -114,25 +131,31 @@ export class BroadcastService {
       await this.deps.telegram.sendText(adminId, BROADCAST_TEXT.buttonsNeedText, keyboard);
       return;
     }
-    const parsed = parseBroadcastButtons(message.text, this.deps.webAppUrl);
+    const parsed = parseBroadcastButtons(message.text, this.deps.webAppUrl, message.entities);
     if (!parsed.ok) {
       await this.deps.telegram.sendText(adminId, BROADCAST_TEXT.buttonsInvalid(parsed.error), keyboard);
       return;
     }
     // Telegram has the last word on links (e.g. web_app needs https), so preview before saving.
-    const outcome = draft.source ? await this.preview(adminId, draft.source, parsed.value) : null;
+    const outcome =
+      draft.content || draft.source
+        ? await this.preview(adminId, { source: draft.source, content: draft.content }, parsed.value)
+        : null;
     if (outcome && outcome.kind !== 'sent') {
       await this.deps.telegram.sendText(adminId, BROADCAST_TEXT.buttonsRejected(failureReason(outcome)), keyboard);
       return;
     }
-    await this.showPanel(await this.moveTo(draft, ['awaiting_buttons'], 'draft', { buttons: parsed.value }));
+    await this.showPanel(
+      await this.moveTo(draft, ['awaiting_buttons'], 'draft', { buttons: parsed.value }),
+      outcome?.kind === 'sent' ? outcome.customEmojiDropped : false,
+    );
   }
 
   private async clearButtons(broadcast: Broadcast): Promise<void> {
-    if (broadcast.status !== 'draft' || !broadcast.source) throw stale();
+    if (broadcast.status !== 'draft' || (!broadcast.content && !broadcast.source)) throw stale();
     const updated = await this.deps.broadcasts.update(broadcast.id, { buttons: [] });
-    await this.preview(updated.authorId, broadcast.source, []);
-    await this.showPanel(updated);
+    const outcome = await this.preview(updated.authorId, { source: broadcast.source, content: broadcast.content }, []);
+    await this.showPanel(updated, outcome.kind === 'sent' ? outcome.customEmojiDropped : false);
   }
 
   private async askToConfirm(broadcast: Broadcast, panel: MessageRef): Promise<void> {
@@ -168,13 +191,17 @@ export class BroadcastService {
     return recipients;
   }
 
-  /** Copies the message to the admin with the very keyboard users will get. */
-  private preview(adminId: number, source: MessageRef, buttons: Keyboard<BroadcastButton>): Promise<CopyOutcome> {
-    return this.deps.telegram.copy(adminId, source, buttons);
+  /** Sends the message to the admin with the very keyboard users will get. */
+  private preview(adminId: number, payload: BroadcastPayload, buttons: Keyboard<BroadcastButton>): Promise<CopyOutcome> {
+    return this.deps.telegram.copy(adminId, payload, buttons);
   }
 
-  private showPanel(broadcast: Broadcast): Promise<void> {
-    return this.deps.telegram.sendText(broadcast.authorId, BROADCAST_TEXT.panel(broadcast), BROADCAST_KEYBOARD.panel(broadcast));
+  private showPanel(broadcast: Broadcast, customEmojiDropped = false): Promise<void> {
+    return this.deps.telegram.sendText(
+      broadcast.authorId,
+      BROADCAST_TEXT.panel(broadcast, customEmojiDropped),
+      BROADCAST_KEYBOARD.panel(broadcast),
+    );
   }
 
   private edit(panel: MessageRef, html: string, keyboard?: Keyboard): Promise<void> {

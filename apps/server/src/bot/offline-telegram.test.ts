@@ -33,7 +33,9 @@ describe('createOfflineTelegram', () => {
     const info = vi.fn();
     const telegram = createOfflineTelegram({ channel: '@test_channel', logger: { ...silentLogger, info } });
 
-    expect(await telegram.broadcast.copy(42, { chatId: 7, messageId: 1 }, [])).toEqual({ kind: 'sent' });
+    expect(await telegram.broadcast.copy(42, { source: { chatId: 7, messageId: 1 }, content: null }, [])).toEqual({
+      kind: 'sent',
+    });
     await telegram.broadcast.sendText(7, '<b>Рассылка</b>');
     await telegram.broadcast.editText(7, 2, 'Готово');
 

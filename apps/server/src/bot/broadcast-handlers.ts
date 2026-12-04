@@ -3,6 +3,7 @@ import { AppError, getErrorMessage } from '../lib/app-error.js';
 import type { Logger } from '../lib/logger.js';
 import type { BroadcastService } from '../services/broadcast-service.js';
 import { BROADCAST_ACTION_PATTERN, BROADCAST_TEXT, type BroadcastAction } from '../services/broadcast-ui.js';
+import { extractBroadcastContent, extractBroadcastEntities } from './broadcast-content.js';
 
 export interface BroadcastHandlerDeps {
   adminIds?: readonly number[];
@@ -40,10 +41,13 @@ export async function handleBroadcastMessage(ctx: Context, deps: BroadcastHandle
   const message = ctx.message;
   if (!ready || !message || isCommand(ctx)) return next();
   try {
+    const entities = extractBroadcastEntities(message.text !== undefined ? message.entities : message.caption_entities);
     const isHandled = await ready.broadcasts.handleMessage(ready.adminId, {
       chatId: message.chat.id,
       messageId: message.message_id,
       text: message.text ?? message.caption,
+      ...(entities.length > 0 ? { entities } : {}),
+      content: extractBroadcastContent(message),
       mediaGroupId: message.media_group_id ?? null,
     });
     if (!isHandled) await next();

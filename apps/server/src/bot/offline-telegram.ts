@@ -22,8 +22,8 @@ export function createOfflineTelegram({ channel, logger }: OfflineTelegramDeps):
       },
     },
     broadcast: {
-      async copy(chatId, source) {
-        logger.info({ chatId, source }, 'Telegram offline: broadcast copy not sent');
+      async copy(chatId, payload) {
+        logger.info({ chatId, source: payload.source, kind: payload.content?.kind ?? 'copy' }, 'Telegram offline: broadcast copy not sent');
         return { kind: 'sent' };
       },
       async sendText(chatId, html) {

@@ -1,11 +1,11 @@
-import type { Broadcast, BroadcastStatus, MessageRef } from '../domain/models.js';
+import type { Broadcast, BroadcastStatus } from '../domain/models.js';
 import { getErrorMessage } from '../lib/app-error.js';
 import type { Logger } from '../lib/logger.js';
 import type { BroadcastRepository, UserRepository } from '../repositories/repositories.js';
-import type { BroadcastTelegram, CopyOutcome } from './broadcast-port.js';
+import type { BroadcastPayload, BroadcastTelegram, CopyOutcome } from './broadcast-port.js';
 import { BROADCAST_KEYBOARD, BROADCAST_TEXT, type FailureReason } from './broadcast-ui.js';
 
-/** Recipients read and progress saved per batch: a crash or a failed save repeats at most one batch. */
+/** Recipients read per batch. The cursor is saved after each Telegram result. */
 const BATCH_SIZE = 10;
 /** This many failures in a row mean the copy itself is broken (token, markup), not the users. */
 const MAX_CONSECUTIVE_FAILURES = 25;
@@ -147,10 +147,11 @@ export class BroadcastRunner {
   }
 
   private async runUntilHalted(initial: Broadcast): Promise<void> {
-    if (!initial.source) {
+    if (!initial.content && !initial.source) {
       await this.finish(initial, 'failed');
       return;
     }
+    const payload: BroadcastPayload = { content: initial.content, source: initial.source };
     let broadcast = initial;
     let lastProgressAt = this.now();
     while (!this.isStopped) {
@@ -164,13 +165,8 @@ export class BroadcastRunner {
         await this.finish(broadcast, 'done');
         return;
       }
-      const batch = await this.sendBatch(broadcast, initial.source, recipients);
-      broadcast = await this.deps.broadcasts.update(broadcast.id, {
-        cursorUserId: batch.broadcast.cursorUserId,
-        sent: batch.broadcast.sent,
-        blocked: batch.broadcast.blocked,
-        failed: batch.broadcast.failed,
-      });
+      const batch = await this.sendBatch(broadcast, payload, recipients);
+      broadcast = batch.broadcast;
       if (batch.halt === 'source_missing' || batch.halt === 'failing') {
         await this.finish(broadcast, 'failed', batch.halt);
         return;
@@ -183,15 +179,18 @@ export class BroadcastRunner {
     }
   }
 
-  private async sendBatch(initial: Broadcast, source: MessageRef, recipients: readonly number[]): Promise<BatchResult> {
+  private async sendBatch(initial: Broadcast, payload: BroadcastPayload, recipients: readonly number[]): Promise<BatchResult> {
     let broadcast = initial;
     for (const userId of recipients) {
       if (this.shouldHalt(initial.id)) break;
-      const outcome = await this.copyTo(userId, source, broadcast);
+      const outcome = await this.copyTo(userId, payload, broadcast);
       // Not counted and the cursor stays: this user gets the copy when sending resumes.
       if (!outcome) return { broadcast, halt: this.shouldHalt(initial.id) ? null : 'unavailable' };
       if (outcome.kind === 'source_missing') return { broadcast, halt: 'source_missing' };
-      broadcast = { ...this.count(broadcast, outcome), cursorUserId: userId };
+      const counts = this.count(broadcast, outcome);
+      broadcast = await this.deps.broadcasts.update(broadcast.id, {
+        cursorUserId: userId, sent: counts.sent, blocked: counts.blocked, failed: counts.failed,
+      });
       await this.afterCopy(userId, outcome);
       this.consecutiveFailures = outcome.kind === 'failed' ? this.consecutiveFailures + 1 : 0;
       if (this.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
@@ -203,11 +202,11 @@ export class BroadcastRunner {
   }
 
   /** null: gave up for now (Telegram unreachable, or the worker is stopping). */
-  private async copyTo(userId: number, source: MessageRef, broadcast: Broadcast): Promise<CopyOutcome | null> {
+  private async copyTo(userId: number, payload: BroadcastPayload, broadcast: Broadcast): Promise<CopyOutcome | null> {
     for (let attempt = 0; attempt <= MAX_RETRIES; attempt += 1) {
       if (this.shouldHalt(broadcast.id)) return null;
       await this.pace();
-      const outcome = await this.deps.telegram.copy(userId, source, broadcast.buttons);
+      const outcome = await this.deps.telegram.copy(userId, payload, broadcast.buttons);
       if (outcome.kind === 'retry') await this.pause(outcome.afterMs);
       else if (outcome.kind === 'unavailable') await this.pause(BACKOFF_BASE_MS * 2 ** attempt);
       else return outcome;
@@ -225,7 +224,7 @@ export class BroadcastRunner {
     return { ...broadcast, failed: broadcast.failed + 1 };
   }
 
-  /** Never throws: losing the batch here would send it again on resume. */
+  /** A failed blocklist update must not interrupt delivery to other recipients. */
   private async afterCopy(userId: number, outcome: CopyOutcome): Promise<void> {
     if (outcome.kind === 'failed') {
       this.deps.logger.warn({ userId, err: outcome.reason }, 'Broadcast copy failed');

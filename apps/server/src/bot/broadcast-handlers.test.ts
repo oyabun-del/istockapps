@@ -76,9 +76,19 @@ describe('/broadcast', () => {
 });
 
 describe('admin messages', () => {
-  const photo = { chat: { id: ADMIN }, message_id: 100, caption: 'Скидки', media_group_id: 'g1' };
+  const photo = {
+    chat: { id: ADMIN },
+    message_id: 100,
+    photo: [{ file_id: 'p1', file_unique_id: 'u1', width: 800, height: 600 }],
+    caption: '🔥 Скидки',
+    caption_entities: [
+      { type: 'custom_emoji', offset: 0, length: 2, custom_emoji_id: '5368324170671202286' },
+      { type: 'bold', offset: 3, length: 6 },
+    ],
+    media_group_id: 'g1',
+  };
 
-  it('hands the message to the broadcast and stops there', async () => {
+  it('hands the message with extracted content and entities to the broadcast and stops there', async () => {
     const next = vi.fn();
 
     await handleBroadcastMessage(fakeContext({ message: photo }).context, deps, next);
@@ -86,7 +96,20 @@ describe('admin messages', () => {
     expect(service.handleMessage).toHaveBeenCalledWith(ADMIN, {
       chatId: ADMIN,
       messageId: 100,
-      text: 'Скидки',
+      text: '🔥 Скидки',
+      entities: [
+        { type: 'custom_emoji', offset: 0, length: 2, custom_emoji_id: '5368324170671202286' },
+        { type: 'bold', offset: 3, length: 6 },
+      ],
+      content: {
+        kind: 'photo',
+        fileId: 'p1',
+        caption: '🔥 Скидки',
+        captionEntities: [
+          { type: 'custom_emoji', offset: 0, length: 2, custom_emoji_id: '5368324170671202286' },
+          { type: 'bold', offset: 3, length: 6 },
+        ],
+      },
       mediaGroupId: 'g1',
     });
     expect(next).not.toHaveBeenCalled();

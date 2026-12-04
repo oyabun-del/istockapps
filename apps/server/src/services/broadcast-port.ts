@@ -1,8 +1,18 @@
-import type { Keyboard, MessageRef } from '../domain/models.js';
+import type { BroadcastContent, Keyboard, MessageRef } from '../domain/models.js';
 
-/** What happened to one copy; Bot API errors are mapped to this in the bot layer. */
+/** Content snapshot plus legacy source reference for copyMessage fallback. */
+export interface BroadcastPayload {
+  content: BroadcastContent | null;
+  source: MessageRef | null;
+}
+
+/** What happened to one delivery; Bot API errors are mapped to this in the bot layer. */
 export type CopyOutcome =
-  | { kind: 'sent' }
+  | {
+      kind: 'sent';
+      /** True when the payload had custom emoji entities/icons that Telegram stripped (e.g. bot owner lacks Premium). */
+      customEmojiDropped?: boolean;
+    }
   /** 403: the user blocked the bot or deleted the account. */
   | { kind: 'blocked' }
   /** The admin deleted the source message: no further copy can succeed. */
@@ -15,8 +25,8 @@ export type CopyOutcome =
 
 /** Thin port over the Bot API calls a broadcast needs (implemented with grammY). */
 export interface BroadcastTelegram {
-  /** Copies the message as is (formatting, links, custom emoji, media) with the keyboard attached. */
-  copy(chatId: number, source: MessageRef, keyboard: Keyboard): Promise<CopyOutcome>;
+  /** Sends the message directly with entities/custom emoji (falling back to copyMessage when content is null). */
+  copy(chatId: number, payload: BroadcastPayload, keyboard: Keyboard): Promise<CopyOutcome>;
   sendText(chatId: number, html: string, keyboard?: Keyboard): Promise<void>;
   /** Replaces the text and keyboard of the bot's own message; no keyboard removes it. */
   editText(chatId: number, messageId: number, html: string, keyboard?: Keyboard): Promise<void>;

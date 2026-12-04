@@ -76,4 +76,54 @@ describe('parseBroadcastButtons', () => {
 
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('64') });
   });
+
+  it('extracts leading custom emoji entities into iconCustomEmojiId across rows and columns', () => {
+    const raw = '  🔥 Открыть магазин - shop | ⭐ Поддержка - https://t.me/support\n\n💎 Приложение - app:app_1';
+    const fireOffset = raw.indexOf('🔥');
+    const starOffset = raw.indexOf('⭐');
+    const gemOffset = raw.indexOf('💎');
+
+    const result = parseBroadcastButtons(raw, WEBAPP, [
+      { type: 'custom_emoji', offset: fireOffset, length: '🔥'.length, custom_emoji_id: 'emoji_fire' },
+      { type: 'custom_emoji', offset: starOffset, length: '⭐'.length, custom_emoji_id: 'emoji_star' },
+      { type: 'custom_emoji', offset: gemOffset, length: '💎'.length, custom_emoji_id: 'emoji_gem' },
+    ]);
+
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        [
+          { kind: 'web_app', text: 'Открыть магазин', url: WEBAPP, iconCustomEmojiId: 'emoji_fire' },
+          { kind: 'url', text: 'Поддержка', url: 'https://t.me/support', iconCustomEmojiId: 'emoji_star' },
+        ],
+        [{ kind: 'web_app', text: 'Приложение', url: `${WEBAPP}#/apps/app_1`, iconCustomEmojiId: 'emoji_gem' }],
+      ],
+    });
+  });
+
+  it('keeps regular emojis and non-leading custom emojis in button text', () => {
+    const raw = '🔥 Магазин - shop\nОткрыть ⭐ - https://example.com';
+    const starOffset = raw.indexOf('⭐');
+
+    const result = parseBroadcastButtons(raw, WEBAPP, [
+      { type: 'custom_emoji', offset: starOffset, length: '⭐'.length, custom_emoji_id: 'emoji_star' },
+    ]);
+
+    expect(result).toEqual({
+      ok: true,
+      value: [
+        [{ kind: 'web_app', text: '🔥 Магазин', url: WEBAPP }],
+        [{ kind: 'url', text: 'Открыть ⭐', url: 'https://example.com' }],
+      ],
+    });
+  });
+
+  it('rejects a button whose label is only a custom emoji with no text', () => {
+    const raw = '🔥 - shop';
+    const result = parseBroadcastButtons(raw, WEBAPP, [
+      { type: 'custom_emoji', offset: 0, length: '🔥'.length, custom_emoji_id: 'emoji_fire' },
+    ]);
+
+    expect(result).toMatchObject({ ok: false, error: expect.stringContaining('нужен текст') });
+  });
 });

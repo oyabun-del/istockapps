@@ -164,12 +164,14 @@ model OrderEvent {
   @@index([type, createdAt])
 }
 
-// A message an admin sent to the bot, copied to every user as is (formatting, custom emoji, media).
+// A message an admin sent to the bot, sent to every user with its formatting, custom emoji and media.
 model Broadcast {
   id                Int       @id @default(autoincrement())
   authorId          BigInt
   status            String
-  // The admin's own message; the copy keeps its entities, so nothing is re-rendered.
+  // Snapshot of the admin's message (text/media + entities); null falls back to copyMessage via source.
+  content           Json?
+  // The admin's own message; kept as fallback for copy-only message types and pre-migration drafts.
   sourceChatId      BigInt?
   sourceMessageId   Int?
   buttons           Json      @default("[]")

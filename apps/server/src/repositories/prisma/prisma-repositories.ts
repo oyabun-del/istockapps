@@ -1,4 +1,4 @@
-import type { Broadcast as BroadcastRow, Prisma, PrismaClient, User as UserRow } from '@prisma/client';
+import { Prisma, type Broadcast as BroadcastRow, type PrismaClient, type User as UserRow } from '@prisma/client';
 import { PAID_STATUSES, type OrderStatus, type PaymentMethod } from '@istock/shared';
 import { allowedSourcesFor } from '../../domain/order-transitions.js';
 import { DRAFT_STATUSES } from '../../domain/broadcast-status.js';
@@ -6,6 +6,7 @@ import { PROMO_PENDING_STATUSES } from '../../domain/promo.js';
 import type {
   Broadcast,
   BroadcastButton,
+  BroadcastContent,
   BroadcastPatch,
   BroadcastStatus,
   CodeWaitAttempt,
@@ -339,6 +340,7 @@ function toBroadcast(row: BroadcastRow): Broadcast {
     authorId: Number(row.authorId),
     // Values are written only through the typed domain layer.
     status: row.status as BroadcastStatus,
+    content: (row.content as unknown as BroadcastContent | null) ?? null,
     source:
       row.sourceChatId !== null && row.sourceMessageId !== null
         ? { chatId: Number(row.sourceChatId), messageId: row.sourceMessageId }
@@ -357,9 +359,12 @@ function toBroadcast(row: BroadcastRow): Broadcast {
 }
 
 function toBroadcastData(patch: BroadcastPatch): Prisma.BroadcastUpdateManyMutationInput {
-  const { source, buttons, cursorUserId, ...fields } = patch;
+  const { content, source, buttons, cursorUserId, ...fields } = patch;
   return {
     ...fields,
+    ...(content === undefined
+      ? {}
+      : { content: content === null ? Prisma.DbNull : (content as unknown as Prisma.InputJsonValue) }),
     ...(source === undefined
       ? {}
       : { sourceChatId: source ? BigInt(source.chatId) : null, sourceMessageId: source?.messageId ?? null }),

@@ -77,13 +77,31 @@ describe('BroadcastRunner', () => {
     await runToEnd(createRunner());
 
     expect(telegram.copies.map((copy) => copy.chatId)).toEqual(ids);
-    expect(telegram.copies[0]).toEqual({ chatId: ids[0], source: SOURCE, keyboard: BUTTONS });
+    expect(telegram.copies[0]).toEqual({ chatId: ids[0], source: SOURCE, content: null, keyboard: BUTTONS });
     const saved = await repos.broadcasts.findById(broadcast.id);
     expect(saved).toMatchObject({ status: 'done', sent: 120, blocked: 0, failed: 0, cursorUserId: ids.at(-1) });
     expect(saved?.finishedAt).not.toBeNull();
     const report = telegram.edits.at(-1);
     expect(report).toMatchObject({ chatId: ADMIN, messageId: PROGRESS_MESSAGE, keyboard: undefined });
     expect(report?.html).toContain('завершена');
+  });
+
+  it('sends stored content with custom emojis and formatting even without a source reference', async () => {
+    const [id] = await seedUsers(1);
+    const content = {
+      kind: 'text' as const,
+      text: '🔥 Обновление',
+      entities: [
+        { type: 'custom_emoji' as const, offset: 0, length: 2, custom_emoji_id: '5368324170671202286' },
+        { type: 'bold' as const, offset: 3, length: 10 },
+      ],
+    };
+    const broadcast = await seedSending({ source: null, content });
+
+    await runToEnd(createRunner());
+
+    expect(telegram.copies[0]).toEqual({ chatId: id, source: null, content, keyboard: BUTTONS });
+    expect(await repos.broadcasts.findById(broadcast.id)).toMatchObject({ status: 'done', sent: 1, failed: 0 });
   });
 
   it('counts users who blocked the bot and skips them next time', async () => {

@@ -149,14 +149,83 @@ export type NewCodeWaitAttempt = Pick<CodeWaitAttempt, 'orderId' | 'groupId' | '
 
 /** An inline keyboard button. Broadcasts carry only url and web_app ones; callback buttons are the admin's controls. */
 export type InlineButton =
-  | { kind: 'url'; text: string; url: string }
-  | { kind: 'web_app'; text: string; url: string }
+  | { kind: 'url'; text: string; url: string; iconCustomEmojiId?: string }
+  | { kind: 'web_app'; text: string; url: string; iconCustomEmojiId?: string }
   | { kind: 'callback'; text: string; data: string };
 
 export type BroadcastButton = Exclude<InlineButton, { kind: 'callback' }>;
 
 /** Rows of buttons; an empty list means no keyboard. */
 export type Keyboard<T extends InlineButton = InlineButton> = readonly (readonly T[])[];
+
+/**
+ * Telegram formatting entity stored verbatim (UTF-16 offset/length) so broadcasts preserve
+ * custom (premium) emojis and rich formatting without lossy HTML/Markdown re-serialization.
+ */
+export type BroadcastEntity =
+  | {
+      type:
+        | 'bold'
+        | 'italic'
+        | 'underline'
+        | 'strikethrough'
+        | 'spoiler'
+        | 'blockquote'
+        | 'expandable_blockquote'
+        | 'code';
+      offset: number;
+      length: number;
+    }
+  | { type: 'pre'; offset: number; length: number; language?: string }
+  | { type: 'text_link'; offset: number; length: number; url: string }
+  | {
+      type: 'text_mention';
+      offset: number;
+      length: number;
+      user: { id: number; is_bot: boolean; first_name: string; last_name?: string; username?: string };
+    }
+  | { type: 'custom_emoji'; offset: number; length: number; custom_emoji_id: string }
+  | {
+      type: 'date_time';
+      offset: number;
+      length: number;
+      unix_time: number;
+      date_time_format: 'r' | `${'w' | ''}${'d' | 'D' | ''}${'t' | 'T' | ''}`;
+    };
+
+/** Media types that support spoiler and caption position options in Bot API. */
+export type VisualMediaBroadcastKind = 'photo' | 'video' | 'animation';
+/** Media types that support caption + caption_entities in Bot API. */
+export type CaptionedMediaBroadcastKind = 'document' | 'audio' | 'voice';
+/** Media types without captions. */
+export type PlainMediaBroadcastKind = 'video_note' | 'sticker';
+
+/** Snapshot of an admin broadcast message sent directly via Bot API send* methods. */
+export type BroadcastContent =
+  | {
+      kind: 'text';
+      text: string;
+      entities?: readonly BroadcastEntity[];
+      linkPreviewDisabled?: boolean;
+    }
+  | {
+      kind: VisualMediaBroadcastKind;
+      fileId: string;
+      caption?: string;
+      captionEntities?: readonly BroadcastEntity[];
+      hasSpoiler?: boolean;
+      showCaptionAboveMedia?: boolean;
+    }
+  | {
+      kind: CaptionedMediaBroadcastKind;
+      fileId: string;
+      caption?: string;
+      captionEntities?: readonly BroadcastEntity[];
+    }
+  | {
+      kind: PlainMediaBroadcastKind;
+      fileId: string;
+    };
 
 /**
  * awaiting_content → draft ⇄ awaiting_buttons → sending → done.
@@ -188,6 +257,8 @@ export interface Broadcast extends BroadcastCounters {
   id: number;
   authorId: number;
   status: BroadcastStatus;
+  /** Structured message snapshot; null falls back to copyMessage via `source`. */
+  content: BroadcastContent | null;
   /** null until the admin sends the message. */
   source: MessageRef | null;
   buttons: Keyboard<BroadcastButton>;
@@ -205,6 +276,7 @@ export type BroadcastPatch = Partial<
   Pick<
     Broadcast,
     | 'status'
+    | 'content'
     | 'source'
     | 'buttons'
     | 'progressMessageId'

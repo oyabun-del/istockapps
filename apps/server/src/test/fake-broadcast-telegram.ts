@@ -1,9 +1,10 @@
-import type { Keyboard, MessageRef } from '../domain/models.js';
-import type { BroadcastTelegram, CopyOutcome } from '../services/broadcast-port.js';
+import type { BroadcastContent, Keyboard, MessageRef } from '../domain/models.js';
+import type { BroadcastPayload, BroadcastTelegram, CopyOutcome } from '../services/broadcast-port.js';
 
 export interface SentCopy {
   chatId: number;
-  source: MessageRef;
+  source: MessageRef | null;
+  content: BroadcastContent | null;
   keyboard: Keyboard;
 }
 
@@ -23,10 +24,12 @@ export class FakeBroadcastTelegram implements BroadcastTelegram {
   /** Runs before each copy, e.g. to cancel a broadcast midway. */
   onCopy: (chatId: number) => Promise<void> = async () => undefined;
 
-  async copy(chatId: number, source: MessageRef, keyboard: Keyboard): Promise<CopyOutcome> {
+  async copy(chatId: number, payload: BroadcastPayload, keyboard: Keyboard): Promise<CopyOutcome> {
     await this.onCopy(chatId);
     const outcome = this.outcomes.get(chatId)?.shift() ?? { kind: 'sent' };
-    if (outcome.kind === 'sent') this.copies.push({ chatId, source, keyboard });
+    if (outcome.kind === 'sent') {
+      this.copies.push({ chatId, source: payload.source, content: payload.content, keyboard });
+    }
     return outcome;
   }
 

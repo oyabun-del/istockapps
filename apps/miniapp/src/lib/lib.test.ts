@@ -223,6 +223,19 @@ describe('copyText', () => {
     document.execCommand = vi.fn(() => true);
     expect(await copyText('abc')).toBe(true);
   });
+
+  it.each([true, false])('restores focus after denied clipboard and legacy result %s', async (ok) => {
+    const button = document.body.appendChild(document.createElement('button'));
+    button.focus();
+    const writeText = vi.fn().mockRejectedValue(new Error('Denied'));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    document.execCommand = vi.fn(() => ok);
+    expect(await copyText('00-xY')).toBe(ok);
+    expect(document.execCommand).toHaveBeenCalledWith('copy');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(document.activeElement).toBe(button);
+    button.remove();
+  });
 });
 
 describe('icon font subset', () => {

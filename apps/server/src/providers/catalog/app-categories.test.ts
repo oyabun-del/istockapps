@@ -6,6 +6,22 @@ const of = (name: string, id = 'app_x') => categorize({ id, name });
 describe('categorize', () => {
   it.each([
     ['СберБанк Онлайн', 'banks'],
+    ['Озон Банк', 'banks'],
+    ['Озон', 'shopping'],
+    ['СберЗвук (My Flow)', 'music'],
+    ['СберДиск', 'communication'],
+    ['СберБизнес (Al dente)', 'business'],
+    ['ВК Почта', 'communication'],
+    ['ВК Видео', 'movies'],
+    ['ВК Музыка', 'music'],
+    ['ВТБ Инвестиции', 'investments'],
+    ['Т‑Бизнес', 'business'],
+    ['ЮМани (UraniaTime)', 'payments'],
+    ['АЗС Газпром', 'auto'],
+    ['Яндекс Карты', 'travel'],
+    ['Госуслуги', 'public'],
+    ['Альфа Страхование', 'health'],
+    ['Happ Plus', 'vpn'],
     ['Т-Банк', 'banks'],
     ['ВТБ Онлайн', 'banks'],
     ['Альфа-Банк', 'banks'],
@@ -35,7 +51,7 @@ describe('categorize', () => {
   });
 
   it('puts unknown apps into "other"', () => {
-    expect(of('Госуслуги')).toBe('other');
+    expect(of('Бизнес')).toBe('other');
   });
 
   it('lets a manual override by id win over the name rules', () => {
@@ -45,15 +61,13 @@ describe('categorize', () => {
 
 describe('visibleCategories', () => {
   it('lists "all" first and only non-empty categories in the fixed order', () => {
-    expect(visibleCategories(new Set(['other', 'vpn', 'banks'])).map((c) => c.id)).toEqual([
-      'all',
-      'banks',
-      'vpn',
-      'other',
+    const groups = visibleCategories(['other', 'vpn', 'banks', 'banks'].map((categoryId) => ({ categoryId })));
+    expect(groups.map(({ id, count }) => [id, count])).toEqual([
+      ['all', 4], ['banks', 2], ['vpn', 1], ['other', 1],
     ]);
   });
 
   it('hides the chips when every app falls into one category', () => {
-    expect(visibleCategories(new Set(['other'])).map((c) => c.id)).toEqual(['all']);
+    expect(visibleCategories([{ categoryId: 'other' }]).map((c) => c.id)).toEqual(['all']);
   });
 });

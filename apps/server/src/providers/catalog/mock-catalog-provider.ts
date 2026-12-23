@@ -1,13 +1,7 @@
 import type { AppDto, CatalogQuery, CategoryDto } from '@istock/shared';
 import { ALL_CATEGORY, type CatalogProvider } from './catalog-provider.js';
 import { placeholderIcon } from './placeholder-icon.js';
-
-const CATEGORIES: readonly CategoryDto[] = [
-  { id: ALL_CATEGORY, title: 'Все', icon: 'grid_view' },
-  { id: 'finance', title: 'Банки и финансы', icon: 'account_balance' },
-  { id: 'games', title: 'Игры', icon: 'sports_esports' },
-  { id: 'services', title: 'Сервисы и фото', icon: 'auto_fix_high' },
-];
+import { visibleCategories } from './app-categories.js';
 
 const APPS: readonly AppDto[] = [
   {
@@ -15,7 +9,7 @@ const APPS: readonly AppDto[] = [
     name: 'СберБанк Онлайн',
     subtitle: 'Официальный клиент',
     iconUrl: placeholderIcon('С', '#107c41', '#1db954'),
-    categoryId: 'finance',
+    categoryId: 'banks',
     priceKopecks: 34900,
     version: '15.8.0',
     minIos: '14.0',
@@ -25,7 +19,7 @@ const APPS: readonly AppDto[] = [
     name: 'Т-Банк',
     subtitle: 'Банк и инвестиции',
     iconUrl: placeholderIcon('Т', '#2b2b2b', '#4a4a4a'),
-    categoryId: 'finance',
+    categoryId: 'banks',
     priceKopecks: 19900,
     version: '7.12.1',
     minIos: '15.0',
@@ -35,7 +29,7 @@ const APPS: readonly AppDto[] = [
     name: 'Альфа-Банк',
     subtitle: 'Мобильный банк',
     iconUrl: placeholderIcon('А', '#ef3124', '#b3150b'),
-    categoryId: 'finance',
+    categoryId: 'banks',
     priceKopecks: 19900,
     version: '12.4.0',
     minIos: '14.0',
@@ -45,7 +39,7 @@ const APPS: readonly AppDto[] = [
     name: 'ВТБ Мои Инвестиции',
     subtitle: 'Брокерское приложение',
     iconUrl: placeholderIcon('В', '#0a2896', '#2f5bea'),
-    categoryId: 'finance',
+    categoryId: 'investments',
     priceKopecks: 19900,
     version: '3.30.0',
     minIos: '15.0',
@@ -75,7 +69,7 @@ const APPS: readonly AppDto[] = [
     name: 'Canva',
     subtitle: 'Дизайн и фото',
     iconUrl: placeholderIcon('C', '#00c4cc', '#7d2ae8'),
-    categoryId: 'services',
+    categoryId: 'other',
     priceKopecks: 19900,
     version: '2.280.0',
     minIos: '15.0',
@@ -92,7 +86,7 @@ function matchesQuery(app: AppDto, query: CatalogQuery): boolean {
 
 export class MockCatalogProvider implements CatalogProvider {
   async listCategories(): Promise<CategoryDto[]> {
-    return [...CATEGORIES];
+    return visibleCategories(APPS);
   }
 
   async listApps(query: CatalogQuery): Promise<AppDto[]> {

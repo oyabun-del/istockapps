@@ -5,7 +5,7 @@ import pubgMobileLogo from '../../assets/storefront/pubg-mobile.webp';
 import robuxIcon from '../../assets/storefront/robux.svg';
 import steamLogo from '../../assets/storefront/steam.svg';
 
-const CARD_SECTIONS = [
+export const CARD_SECTIONS = [
   { id: 'app-store', label: 'App Store & iTunes', description: 'Подарочные карты Apple', art: appleCard, icon: 'apps' },
   { id: 'playstation', label: 'PlayStation', description: 'Подарочные карты для кошелька', art: playStationLogo, icon: 'sports_esports' },
   { id: 'roblox', label: 'Roblox', description: 'Подарочные карты Robux', art: robuxIcon, icon: 'grid_view' },

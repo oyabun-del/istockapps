@@ -1,5 +1,5 @@
 import { formatRub } from '@istock/shared';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
@@ -41,23 +41,6 @@ function useGrowthNotice(count: number): DiscountNotice | null {
   return notice;
 }
 
-function Notice({ notice }: { notice: DiscountNotice }) {
-  const tone = notice.isReached ? 'bg-success text-surface' : 'bg-surface-container-highest text-on-surface';
-  return (
-    <motion.p
-      key={notice.text}
-      initial={{ opacity: 0, y: 10, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, y: 6, transition: { duration: 0.16 } }}
-      transition={POP_SPRING}
-      className={`mb-2 flex items-center gap-2 rounded-2xl px-4 py-2.5 text-label-lg shadow-lg ${tone}`}
-    >
-      <Icon name={notice.isReached ? 'sell' : 'add_shopping_cart'} className="shrink-0 text-[20px]" />
-      <span className="text-balance">{notice.text}</span>
-    </motion.p>
-  );
-}
-
 /** Floating cart summary with the bulk discount; hidden while the cart is empty. */
 export function CartBar({ hasBottomNav = false }: Props) {
   const cart = useCart();
@@ -67,14 +50,12 @@ export function CartBar({ hasBottomNav = false }: Props) {
 
   const pricing = cart.pricing;
   const hasDiscount = (pricing?.discountKopecks ?? 0) > 0;
-  const caption = hasDiscount && pricing ? `${formatAppCount(count)}, скидка ${formatRub(pricing.discountKopecks)}` : formatAppCount(count);
+  const discount = hasDiscount && pricing ? `Скидка ${formatRub(pricing.discountKopecks)}` : null;
+  const caption = formatAppCount(count) + (discount ? `, ${discount.toLowerCase()}` : '');
 
   const bar = (
     <div className="fixed inset-x-0 z-30 px-margin" style={{ bottom: hasBottomNav ? ABOVE_NAV : ABOVE_EDGE }}>
       <div className="mx-auto max-w-xl">
-        <div role="status" aria-live="polite">
-          <AnimatePresence mode="popLayout">{notice && <Notice key={notice.text} notice={notice} />}</AnimatePresence>
-        </div>
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
@@ -83,30 +64,39 @@ export function CartBar({ hasBottomNav = false }: Props) {
           <Link
             to="/cart"
             aria-label={`Корзина: ${caption}`}
-            className="flex items-center justify-between gap-3 rounded-2xl bg-primary-container px-4 py-3 text-on-primary shadow-lg shadow-primary-container/30 transition-transform active:scale-[0.98]"
+            className="block rounded-[14px] bg-primary-container px-3 py-2.5 text-on-primary transition-transform active:scale-[0.98]"
           >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15">
-                <Icon name="shopping_cart" isFilled className="text-[20px]" />
-                <motion.span
-                  key={count}
-                  initial={{ scale: 0.5 }}
-                  animate={{ scale: 1 }}
-                  transition={POP_SPRING}
-                  className="tabular absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-surface px-1 text-[11px] font-bold text-primary"
-                >
-                  {count}
-                </motion.span>
+            <span className="flex items-center justify-between gap-2">
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15">
+                  <Icon name="shopping_cart" isFilled className="text-[20px]" />
+                  <motion.span
+                    key={count}
+                    initial={{ scale: 0.5 }}
+                    animate={{ scale: 1 }}
+                    transition={POP_SPRING}
+                    className="tabular absolute -right-1 -top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-surface px-1 text-[11px] font-bold text-primary"
+                  >
+                    {count}
+                  </motion.span>
+                </span>
+                <span className="flex min-w-0 flex-col">
+                  <span className="text-label-lg">Корзина</span>
+                  <span className="text-label-sm">{discount ?? caption}</span>
+                </span>
               </span>
-              <span className="flex min-w-0 flex-col">
-                <span className="text-label-lg">Корзина</span>
-                <span className="truncate text-label-sm opacity-80">{caption}</span>
+              <span className="flex shrink-0 items-center gap-1.5">
+                {pricing && (
+                  <span className="tabular flex flex-col items-end">
+                    {hasDiscount && <s className="text-label-sm opacity-90">{formatRub(pricing.subtotalKopecks)}</s>}
+                    <span className="text-headline-sm font-semibold">{formatRub(pricing.totalKopecks)}</span>
+                  </span>
+                )}
+                <Icon name="chevron_right" className="text-[20px]" />
               </span>
             </span>
-            <span className="flex shrink-0 items-center gap-1.5">
-              {pricing && hasDiscount && <s className="tabular text-label-sm opacity-60">{formatRub(pricing.subtotalKopecks)}</s>}
-              {pricing && <span className="tabular text-headline-sm font-semibold">{formatRub(pricing.totalKopecks)}</span>}
-              <Icon name="chevron_right" className="text-[20px]" />
+            <span role="status" aria-live="polite" className="block text-center text-label-md">
+              {notice && <span className="mt-1.5 block border-t border-white/20 pt-1.5">{notice.text}</span>}
             </span>
           </Link>
         </motion.div>
@@ -117,7 +107,7 @@ export function CartBar({ hasBottomNav = false }: Props) {
   return (
     <>
       {/* Keeps the last rows of the page reachable above the floating bar. */}
-      <div aria-hidden="true" className="h-20 shrink-0" />
+      <div aria-hidden="true" className="h-32 shrink-0" />
       {createPortal(bar, document.body)}
     </>
   );

@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Button } from './Button';
 import { copyText } from '../../lib/clipboard';
 import { hapticNotify } from '../../lib/telegram';
 import { Icon } from './Icon';
@@ -9,23 +10,52 @@ type Props = {
   label: string;
   value: string;
   isSecret?: boolean;
+  isCardCode?: boolean;
 };
 
-export function CopyField({ label, value, isSecret = false }: Props) {
-  const [isCopied, setIsCopied] = useState(false);
+export function CopyField({ label, value, isSecret = false, isCardCode = false }: Props) {
+  const [result, setResult] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const isCopied = result === 'copied';
+  const timer = useRef<number | undefined>(undefined);
+  const attempt = useRef(0);
   const [isRevealed, setIsRevealed] = useState(!isSecret);
 
   useEffect(() => {
-    if (!isCopied) return undefined;
-    const timer = setTimeout(() => setIsCopied(false), COPIED_RESET_MS);
-    return () => clearTimeout(timer);
-  }, [isCopied]);
+    setResult('idle');
+    return () => {
+      attempt.current++;
+      window.clearTimeout(timer.current);
+    };
+  }, [value]);
 
   const handleCopy = async () => {
+    const current = ++attempt.current;
+    window.clearTimeout(timer.current);
     const isOk = await copyText(value);
-    setIsCopied(isOk);
+    if (attempt.current !== current) return;
+    setResult(isOk ? 'copied' : 'failed');
+    if (isOk) timer.current = window.setTimeout(() => setResult('idle'), COPIED_RESET_MS);
     hapticNotify(isOk ? 'success' : 'error');
   };
+
+  if (isCardCode) {
+    return (
+      <div className="flex min-w-0 flex-col gap-3">
+        <h2 className="text-headline-sm">{label === 'Код' ? 'Код активации' : label}</h2>
+        <code className="select-all break-all rounded-[14px] border border-dashed border-outline-variant bg-surface-container-lowest px-3 py-5 text-center font-mono text-lg font-semibold tracking-wide">
+          {value}
+        </code>
+        <Button size="lg" isFullWidth onClick={handleCopy} icon={isCopied ? 'check' : 'content_copy'}
+          aria-label={`Скопировать ${label.toLowerCase()}`}>
+          {isCopied ? 'Скопировано' : 'Скопировать код'}
+        </Button>
+        <p role="status" className={result === 'failed' ? 'text-body-sm text-error' : 'sr-only'}>
+          {isCopied ? 'Код скопирован' : result === 'failed'
+            ? 'Не удалось скопировать. Удерживайте код и выберите «Скопировать».' : ''}
+        </p>
+      </div>
+    );
+  }
 
   const shown = isRevealed ? value : '•'.repeat(Math.min(value.length, 12));
 

@@ -106,6 +106,30 @@ describe('digital orders', () => {
     expect(iosDelivery).not.toHaveBeenCalled();
   });
 
+  it('does not request card codes during manual review', async () => {
+    vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
+      status: 'paid', digital: { kind: 'card', needsReview: true },
+    }));
+    const codes = vi.spyOn(api, 'digitalCodes');
+    renderOrder();
+
+    expect(await screen.findByText('На проверке')).toBeVisible();
+    expect(screen.getByText(/Поддержка проверяет выдачу/)).toBeVisible();
+    expect(codes).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry instead of an empty code field', async () => {
+    vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
+      status: 'completed', digital: { kind: 'card', needsReview: false },
+    }));
+    vi.spyOn(api, 'digitalCodes').mockResolvedValueOnce({ codes: [] }).mockResolvedValue({ codes: ['SECOND-TRY'] });
+    renderOrder();
+
+    expect(await screen.findByText(/Код пока недоступен/)).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: /Повторить/ }));
+    expect(await screen.findByText('SECOND-TRY')).toBeVisible();
+  });
+
   it('shows the activation code immediately for a completed digital card', async () => {
     vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
       status: 'completed', digital: { kind: 'card', needsReview: false },
@@ -115,6 +139,28 @@ describe('digital orders', () => {
 
     expect(await screen.findByText('PRIVATE-CODE')).toBeInTheDocument();
     expect(codes).toHaveBeenCalledWith(7);
+  });
+
+  it('copies just the requested card code, supports repeat taps and reports failure', async () => {
+    const user = userEvent.setup();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    vi.spyOn(api, 'order').mockResolvedValue(makeOrder({
+      status: 'completed', digital: { kind: 'card', needsReview: false },
+    }));
+    const request = vi.spyOn(api, 'digitalCodes').mockResolvedValue({ codes: ['FIRST', '00-xY-123'] });
+    renderOrder();
+    const second = await screen.findByRole('button', { name: 'Скопировать код 2' });
+    await user.click(second);
+    expect(write).toHaveBeenCalledWith('00-xY-123');
+    expect(await screen.findByText('Скопировано')).toBeVisible();
+    await user.click(second);
+    expect(write).toHaveBeenCalledTimes(2);
+    write.mockRejectedValueOnce(new Error('Denied'));
+    await user.click(screen.getByRole('button', { name: 'Скопировать код 1' }));
+    expect(await screen.findByText(/Не удалось скопировать/)).toBeVisible();
+    expect(screen.getByText('FIRST')).toBeVisible();
+    expect(write).toHaveBeenLastCalledWith('FIRST');
+    expect(request).toHaveBeenCalledTimes(1);
   });
 });
 

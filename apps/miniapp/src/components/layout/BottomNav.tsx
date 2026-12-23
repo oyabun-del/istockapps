@@ -6,7 +6,7 @@ import { Icon } from '../ui/Icon';
 
 const TABS = [
   { to: '/', label: 'Каталог', icon: 'apps', isEnd: true },
-  { to: '/orders', label: 'Мои загрузки', icon: 'download_for_offline', isEnd: false },
+  { to: '/orders', label: 'Заказы', icon: 'description', isEnd: false },
   { to: '/guide', label: 'Инструкции', icon: 'menu_book', isEnd: true },
   { to: '/profile', label: 'Профиль', icon: 'person', isEnd: true },
 ] as const;
@@ -17,7 +17,7 @@ export function BottomNav() {
       aria-label="Разделы"
       className="pb-safe fixed inset-x-0 bottom-0 z-40 bg-surface/85 shadow-[0_-2px_12px_rgba(0,0,0,0.3)] backdrop-blur-xl"
     >
-      <div className="mx-auto flex h-16 max-w-xl items-center justify-around px-space-xs">
+      <div className="mx-auto grid h-16 max-w-xl grid-cols-4 items-center px-space-xs">
         {TABS.map((tab) => (
           <NavLink
             key={tab.to}
@@ -42,7 +42,7 @@ export function BottomNav() {
                   )}
                   <Icon name={tab.icon} isFilled={isActive} className="relative text-[24px]" />
                 </span>
-                <span className="text-label-sm">{tab.label}</span>
+                <span className="text-[11px] font-medium">{tab.label}</span>
               </>
             )}
           </NavLink>

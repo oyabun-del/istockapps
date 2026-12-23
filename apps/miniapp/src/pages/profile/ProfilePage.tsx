@@ -110,7 +110,7 @@ export function ProfilePage() {
 
         <div className="grid grid-cols-2 gap-space-sm">
           <Stat testId="stat-purchased" value={purchased} label="Куплено" />
-          <Stat testId="stat-activated" value={activated} label="Активировано" />
+          <Stat testId="stat-activated" value={activated} label="Выполнено" />
         </div>
 
         <Menu>

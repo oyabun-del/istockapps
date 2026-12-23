@@ -155,8 +155,8 @@ export function DigitalPage() {
       {catalog.isError && <ErrorState message={errorMessage(catalog.error)} onRetry={() => void catalog.refetch()} />}
       {catalog.data && (catalog.data.enabled && sections.length > 0 ? (
         current ? <div className="digital-service space-y-space-md" data-service={current.id}>
-          <ServiceHeading title={current.id === 'playstation' ? 'PlayStation Store' : current.label}
-            description={current.description} art={current.art} icon={current.icon} headingRef={heading} />
+          <ServiceHeading serviceId={current.id} title={current.id === 'playstation' ? 'PlayStation Store' : current.label}
+            description={current.description} art={current.art} headingRef={heading} />
           {isSteam && steam.length > 1 && (
             <nav aria-label="Услуги Steam" className="grid grid-cols-2 gap-2">
               {steam.map(({ id, mode }) => (
@@ -190,7 +190,7 @@ export function DigitalPage() {
               <div role="group" aria-label="Фильтр каталога" className="flex flex-wrap gap-2">
                 {FILTERS.map(({ id, label }) => (
                   <button key={id} type="button" aria-pressed={filter === id} onClick={() => setFilter(id)}
-                    className={`min-h-10 rounded-full px-3 text-label-lg ${FOCUS} ${filter === id ? 'bg-primary text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}>
+                    className={`min-h-10 rounded-full px-3 text-label-lg ${FOCUS} ${filter === id ? 'bg-primary-container text-on-primary' : 'bg-surface-container text-on-surface-variant'}`}>
                     {label}
                   </button>
                 ))}
@@ -209,10 +209,15 @@ export function DigitalPage() {
 function DigitalForm({ section }: { section: Section }) {
   const { mode, categories } = section;
   const isPubg = section.id === 'pubg';
-  const regionHelp = section.id === 'playstation'
+  const isApple = section.id === 'app-store';
+  const regionHelp = isApple
+    ? 'Сверьте регион карты с регионом вашего аккаунта Apple. После оплаты код появится в разделе «Заказы».'
+    : section.id === 'playstation'
     ? 'Выберите регион своего аккаунта PlayStation Store. Номинал указан в валюте этого региона.'
     : section.id === 'roblox' ? 'Выберите регион аккаунта Roblox, на котором будете активировать карту Robux.' : undefined;
-  const defaultCategory = regionHelp && categories.some(({ regionCode }) => regionCode) ? '' : categories[0]?.id ?? '';
+  const hasMultipleRegions = new Set(categories.map((item) => item.regionCode ?? item.id)).size > 1;
+  const requireRegion = isApple ? hasMultipleRegions : regionHelp && categories.some(({ regionCode }) => regionCode);
+  const defaultCategory = requireRegion ? '' : categories[0]?.id ?? '';
   const navigate = useNavigate();
   const client = useQueryClient();
   const [chosenCategory, setCategory] = useState(defaultCategory);
@@ -366,15 +371,15 @@ function DigitalForm({ section }: { section: Section }) {
               )
             ) : (
               <CardCategoryPicker categories={categories} categoryId={category} regionHelp={regionHelp}
-                quickSelect={Boolean(regionHelp)} onSelect={selectCategory} />
+                quickSelect={!isApple && Boolean(regionHelp)} onSelect={selectCategory} />
             )}
             {category && (
-              <DigitalOfferPicker offers={cards.data} loading={cards.isPending} selected={cardId}
+              <DigitalOfferPicker compact={isApple} offers={cards.data} loading={cards.isPending} selected={cardId}
                 title={category === 'pubg_mobile' ? 'Пакет UC' : isPubg ? 'Номинал кода' : 'Номинал карты'}
                 art={category === 'pubg_mobile' ? pubgUcIcon : section.id === 'roblox' ? section.art : undefined}
                 onSelect={(id) => { resetQuote(); setCard({ category, id }); }} />
             )}
-            {category && section.id !== 'app-store' && (
+            {category && !isApple && (
               <div className="digital-panel digital-help-panel">
                 <FieldHelp title="Где получить код?">
                   После оплаты и выдачи код появится в заказе. {isPubg
@@ -489,7 +494,7 @@ function DigitalForm({ section }: { section: Section }) {
               <div>
                 <div className="flex flex-wrap items-center justify-between gap-x-2">
                   <p className="min-w-0 break-all text-body-sm">Логин получателя — <strong>{login}</strong></p>
-                  <button type="button" className="min-h-11 text-label-lg text-[#a8c6ff]"
+                  <button type="button" className="min-h-11 text-label-lg text-primary"
                     onClick={() => steamLoginField.current?.focus()}>
                     Изменить логин
                   </button>

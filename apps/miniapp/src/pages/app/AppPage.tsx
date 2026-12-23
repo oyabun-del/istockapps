@@ -1,6 +1,6 @@
 import { BULK_DISCOUNT_TIERS, formatRub, MAX_ORDER_ITEMS, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
 import { AppIcon } from '../../components/ui/AppIcon';
@@ -49,6 +49,8 @@ function CartActions({ app }: { app: AppDto }) {
 }
 
 export function AppPage() {
+  const { state } = useLocation();
+  const navigate = useNavigate();
   const { appId = '' } = useParams();
   const app = useQuery({ queryKey: queryKeys.app(appId), queryFn: () => api.app(appId) });
 
@@ -57,6 +59,12 @@ export function AppPage() {
       <div className="mb-4 mt-1 flex items-center justify-between">
         <Link
           to="/"
+          onClick={(event) => {
+            if (state?.fromCatalog && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.button === 0) {
+              event.preventDefault();
+              navigate(-1);
+            }
+          }}
           className="inline-flex items-center gap-1.5 rounded-full bg-surface-container-high px-3 py-1.5 text-body-sm text-on-surface transition-colors hover:bg-surface-bright active:scale-95"
         >
           <Icon name="arrow_back" className="text-[18px] text-primary" />В каталог

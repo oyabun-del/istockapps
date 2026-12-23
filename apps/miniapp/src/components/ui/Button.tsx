@@ -17,7 +17,7 @@ type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
 
 const VARIANT_CLASSES: Record<Variant, string> = {
   primary:
-    'bg-primary-container text-on-primary shadow-lg shadow-primary-container/25 enabled:hover:brightness-105 disabled:shadow-none',
+    'bg-primary-container text-on-primary enabled:hover:brightness-105 disabled:shadow-none',
   secondary: 'bg-surface-container-high text-on-surface hover:bg-surface-bright',
   ghost: 'bg-transparent text-primary hover:bg-surface-container-high',
 };
@@ -46,7 +46,7 @@ export function Button({
       disabled={isDisabled}
       aria-busy={isLoading || undefined}
       className={[
-        'inline-flex select-none items-center justify-center gap-2 rounded-full font-semibold motion-safe:transition',
+        'inline-flex select-none items-center justify-center gap-2 rounded-[14px] font-semibold motion-safe:transition',
         'enabled:motion-safe:active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50',
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],

@@ -1,0 +1,80 @@
+.service-banner {
+  @apply relative isolate flex min-h-[104px] items-center gap-4 overflow-hidden rounded-[18px] p-4 text-white;
+  --brand: #1d49a8;
+  --glow: #378ffc;
+  background: radial-gradient(ellipse at 92% 120%, var(--glow), transparent 58%),
+    linear-gradient(112deg, #162d60, var(--brand) 78%);
+  box-shadow: inset 0 0 0 1px #ffffff14;
+}
+
+.service-banner[data-featured='true'] {
+  min-height: 132px;
+}
+
+.service-banner[data-brand^='steam-'] {
+  --brand: #174870;
+  --glow: #2597b6;
+}
+
+.service-banner[data-brand='roblox'] {
+  --brand: #653855;
+  --glow: #bf5783;
+}
+
+.service-banner[data-brand='pubg'] {
+  --brand: #694529;
+  --glow: #c97f31;
+}
+
+.service-banner::before {
+  content: '';
+  position: absolute;
+  inset: -70px -85px -60px 48%;
+  z-index: -1;
+  background: repeating-radial-gradient(ellipse at 90% 50%, transparent 0 6px, #c0dcff22 7px, transparent 8px);
+  transform: rotate(-30deg);
+}
+
+.service-art {
+  @apply relative flex shrink-0 items-center justify-center;
+  width: min(31%, 132px);
+  aspect-ratio: 1.59;
+}
+
+.service-art img {
+  @apply absolute size-full object-contain;
+}
+
+.service-banner[data-brand='app-store'] .service-art {
+  transform: translateY(8%) rotate(-12deg);
+}
+
+.service-banner[data-brand='app-store'] .service-art::before,
+.service-banner[data-brand='app-store'] .service-art::after,
+.service-banner[data-brand='app-store'] img {
+  @apply absolute inset-0 rounded-[9px];
+  box-shadow: 0 6px 12px #05123855, 0 0 0 1px #ffffff66;
+}
+
+.service-banner[data-brand='app-store'] .service-art::before {
+  content: '';
+  background: linear-gradient(45deg, #4650df, #9ba6ff);
+  transform: translate(-3px, -9px) rotate(29deg);
+  z-index: -2;
+}
+
+.service-banner[data-brand='app-store'] .service-art::after {
+  content: '';
+  background: linear-gradient(50deg, #37cfef, #afefff);
+  transform: translate(-2px, -6px) rotate(14deg);
+  z-index: -1;
+}
+
+@media (max-width: 359px) {
+  .service-banner { gap: 12px; }
+  .service-banner .service-art { width: 28%; }
+}
+
+@media (max-width: 18rem) {
+  .service-art { display: none; }
+}

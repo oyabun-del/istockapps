@@ -1,66 +1,41 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/ui/Icon';
-import type { IconName } from '../../lib/icons';
+import { ServiceBanner } from '../digital/ServiceBanner';
 import type { storefrontSections } from '../digital/storefront';
 
-const CARD_ORDER = ['playstation', 'roblox', 'pubg', 'app-store'] as const;
-const CARD = 'relative flex w-full rounded-2xl bg-surface-container-low p-3 text-left transition-colors hover:bg-surface-container-high focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary';
-const WIDE_CARD = 'min-h-20 items-center gap-3 px-4';
-
-type CardContent = { label: string; description: string; icon: IconName; art?: string };
-
-function ServiceCardContent({ label, description, icon, art, wide }: CardContent & { wide?: boolean }) {
-  return (
-    <>
-      <span className={`flex shrink-0 items-center justify-center overflow-hidden bg-surface-container-high text-secondary ${wide ? 'h-14 w-14 rounded-xl' : 'h-10 w-10 rounded-lg'}`}>
-        {art ? <img src={art} alt="" className="h-full w-full object-contain p-1.5" /> : <Icon name={icon} className="text-[22px]" />}
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className={`block break-words ${wide ? 'text-headline-sm' : 'text-body-md font-semibold'}`}>{label}</span>
-        <span className="mt-0.5 block break-words text-body-sm text-on-surface-variant">{description}</span>
-      </span>
-      <Icon name="chevron_right" className={`shrink-0 text-[18px] text-outline ${wide ? '' : 'absolute right-3 top-6'}`} />
-    </>
-  );
-}
-
-function ServiceCard({ id, wide, ...content }: CardContent & { id: string; wide?: boolean }) {
-  return (
-    <Link to={`/digital?service=${id}`} state={{ fromCatalog: true }}
-      className={`${CARD} ${wide ? WIDE_CARD : 'h-full min-h-28 flex-col gap-3'}`}>
-      <ServiceCardContent {...content} wide={wide} />
-    </Link>
-  );
-}
-
-type Props = ReturnType<typeof storefrontSections> & { onAppsClick: () => void };
-
-export function CatalogServiceLinks({ services, cards, onAppsClick }: Props) {
-  const steamServices = services.filter(({ mode }) => mode === 'topup' || mode === 'gift');
-  const [steam] = steamServices;
-  const orderedCards = CARD_ORDER.map((id) => cards.find((card) => card.id === id)).filter((card) => card !== undefined);
-  if (!steam && !orderedCards.length) return null;
+export function CatalogServiceLinks({ services, cards }: ReturnType<typeof storefrontSections>) {
+  const apple = cards.find(({ id }) => id === 'app-store');
+  const remaining = cards.filter(({ id }) => id !== 'app-store');
+  const [steam] = services;
+  const tiles = steam ? [{ ...steam, label: 'Steam' }, ...remaining] : remaining;
+  if (!apple && !tiles.length) return null;
 
   return (
-    <nav aria-labelledby="catalog-sections" className="mt-space-xl space-y-space-md">
-      <h2 id="catalog-sections" className="flex items-center gap-2 text-headline-sm before:h-4 before:w-1 before:rounded-full before:bg-secondary">
-        Разделы каталога
-      </h2>
-      {steam && (
-        <ServiceCard {...steam} label="Steam"
-          description={steamServices.length === 2 ? 'Пополнение баланса и игры подарком' : steam.description} wide />
+    <nav aria-label="Разделы каталога" className="mb-3 space-y-5">
+      {apple && (
+        <Link to="/digital?service=app-store" state={{ fromCatalog: true }} className="block rounded-2xl">
+          <ServiceBanner serviceId={apple.id} art={apple.art} featured>
+            <span className="text-body-sm font-medium text-white/90">{apple.description}</span>
+            <span className="mt-0.5 block text-headline-md font-bold tracking-tight max-[359px]:text-headline-sm">{apple.label}</span>
+          </ServiceBanner>
+        </Link>
       )}
-      <button type="button" className={`${CARD} ${WIDE_CARD}`} onClick={onAppsClick}>
-        <ServiceCardContent label="iOS-приложения" description="Приложения и игры для iPhone" icon="apps" wide />
-      </button>
-      {!!orderedCards.length && (
-        <ul className="grid grid-cols-2 gap-space-md">
-          {orderedCards.map((card) => (
-            <li key={card.id} className="min-w-0">
-              <ServiceCard {...card} />
-            </li>
-          ))}
-        </ul>
+      {tiles.length > 0 && (
+        <section>
+          <h2 className="mb-3 text-headline-sm">Игры и пополнения</h2>
+          <div className="grid grid-cols-2 gap-3">
+            {tiles.map(({ id, art, label, icon }) => (
+              <Link key={id} to={`/digital?service=${id}`} state={{ fromCatalog: true }}
+                className="flex min-h-[60px] min-w-0 items-center gap-2.5 rounded-[14px] bg-surface-container p-3 text-label-lg transition-colors hover:bg-surface-container-high max-[359px]:gap-[6px] max-[359px]:p-[8px] max-[359px]:text-body-sm">
+                <span className="grid size-9 max-[359px]:size-[32px] shrink-0 place-items-center overflow-hidden rounded-[10px] bg-surface-container-high">
+                  {art ? <img src={art} alt="" className={steam?.id === id || id === 'playstation'
+                    ? 'size-full object-cover object-left' : 'size-8 max-[359px]:size-[28px] object-contain'} /> : <Icon name={icon} />}
+                </span>
+                <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
       )}
     </nav>
   );

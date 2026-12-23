@@ -70,7 +70,7 @@ export function useOrder(id: number) {
     },
   });
 
-  // Keep "Мои загрузки" in sync whenever this order changes status (not on every visit).
+  // Keep "Заказы" in sync whenever this order changes status (not on every visit).
   const status = order.data?.status;
   const lastStatus = useRef(status);
   useEffect(() => {

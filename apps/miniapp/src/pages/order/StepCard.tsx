@@ -21,7 +21,7 @@ type Props = {
 
 const INDICATOR_CLASSES: Record<StepState, string> = {
   done: 'bg-success/20 text-success',
-  active: 'bg-primary-container text-on-primary shadow-[0_0_16px_-2px_rgba(250,204,21,0.55)]',
+  active: 'bg-primary-container text-on-primary shadow-[0_0_16px_-2px_rgba(36,95,223,0.55)]',
   locked: 'bg-surface-container-high text-on-surface-variant',
 };
 

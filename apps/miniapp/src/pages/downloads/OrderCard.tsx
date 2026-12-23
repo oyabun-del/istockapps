@@ -1,14 +1,14 @@
 import { formatRub, isPaidStatus, type OrderDto } from '@istock/shared';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { AppIconStack } from '../../components/ui/AppIconStack';
+import { OrderArtwork } from '../order/OrderArtwork';
 import { PayOrderButton } from '../../components/PayOrderButton';
 import { Icon } from '../../components/ui/Icon';
 import { useReorder } from '../../hooks/useReorder';
 import { useSecondsUntil } from '../../hooks/useSecondsUntil';
 import { formatCountdown, formatOrderDate, formatOrderTitle } from '../../lib/format';
 import type { IconName } from '../../lib/icons';
-import { ORDER_STATUS_META, isFreeOrder, type Tone } from '../../lib/order-status';
+import { orderStatusMeta, isFreeOrder, type Tone } from '../../lib/order-status';
 
 const DOT_CLASSES: Record<Tone, string> = {
   info: 'bg-secondary',
@@ -26,8 +26,8 @@ const TEXT_CLASSES: Record<Tone, string> = {
   neutral: 'text-on-surface-variant',
 };
 
-const ACTION_BASE = 'flex h-11 items-center justify-center gap-2 rounded-full text-label-lg transition-transform active:scale-[0.97]';
-const PRIMARY_LINK = `${ACTION_BASE} bg-primary-container text-on-primary shadow-lg shadow-primary-container/25`;
+const ACTION_BASE = 'flex h-11 items-center justify-center gap-2 rounded-[14px] text-label-lg transition-transform active:scale-[0.97]';
+const PRIMARY_LINK = `${ACTION_BASE} bg-primary-container text-on-primary`;
 const SECONDARY_LINK = `${ACTION_BASE} bg-surface-container-high text-on-surface`;
 
 function ActionLink({ to, icon, isPrimary = false, children }: { to: string; icon: IconName; isPrimary?: boolean; children: ReactNode }) {
@@ -57,7 +57,10 @@ function ReorderButton({ order }: { order: OrderDto }) {
 
 function Actions({ order }: { order: OrderDto }) {
   if (order.digital && isPaidStatus(order.status)) {
-    return <ActionLink to={`/orders/${order.id}`} icon="chevron_right" isPrimary>Открыть заказ</ActionLink>;
+    const showCode = order.status === 'completed' && order.digital.kind === 'card' && !order.digital.needsReview;
+    return <ActionLink to={`/orders/${order.id}`} icon={showCode ? 'credit_card' : 'chevron_right'} isPrimary>
+      {showCode ? 'Открыть код' : 'Открыть заказ'}
+    </ActionLink>;
   }
   switch (order.status) {
     case 'awaiting_payment':
@@ -94,14 +97,14 @@ function Actions({ order }: { order: OrderDto }) {
 }
 
 export function OrderCard({ order }: { order: OrderDto }) {
-  const meta = ORDER_STATUS_META[order.status];
+  const meta = orderStatusMeta(order);
   return (
     <article aria-label={`Заказ #${order.id}`} className="flex flex-col gap-space-md rounded-xl bg-surface-container p-space-lg">
       <Link to={`/orders/${order.id}`} className="-m-1 flex items-start gap-space-md rounded-lg p-1">
-        <AppIconStack items={order.items} />
+        <OrderArtwork order={order} />
         <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <div className="flex items-baseline justify-between gap-space-sm">
-            <span className="truncate text-headline-sm text-on-surface">{formatOrderTitle(order.items)}</span>
+          <div className={order.digital ? 'flex flex-col gap-1' : 'flex items-baseline justify-between gap-space-sm'}>
+            <span className="text-headline-sm text-on-surface [overflow-wrap:anywhere] [text-wrap:balance]">{formatOrderTitle(order.items)}</span>
             <span className="shrink-0 text-label-md text-on-surface-variant">{formatOrderDate(order.createdAt)}</span>
           </div>
           <span className={`flex items-center gap-1.5 text-label-lg ${TEXT_CLASSES[meta.tone]}`}>

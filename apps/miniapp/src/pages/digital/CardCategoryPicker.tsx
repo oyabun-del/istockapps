@@ -17,7 +17,7 @@ const otherRegions: Record<string, string> = {
 };
 const regionSearchNames: Record<string, string> = { GB: 'UK Англия', AE: 'UAE', SA: 'KSA', US: 'USA Соединенные Штаты' };
 const focus = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
-const field = `min-h-12 w-full rounded-xl border border-outline bg-surface-container-lowest px-3 py-2 text-base ${focus}`;
+const field = `min-h-12 w-full rounded-xl border border-transparent bg-surface-container px-3 py-2 text-base ${focus}`;
 
 function regionName(code: string | undefined, names: Intl.DisplayNames) {
   if (!code) return undefined;
@@ -74,7 +74,7 @@ export function CardCategoryPicker({ categories, categoryId, regionHelp, quickSe
   const selected = groups.find(({ cards }) => cards.some(({ id }) => id === categoryId));
   if (!groups.length || (groups.length === 1 && !groups[0]!.regionCode && groups[0]!.cards.length === 1)) return null;
 
-  const canChoose = groups.length > 1 || !selected || Boolean(regionHelp);
+  const canChoose = groups.length > 1 || !selected;
   const showQuickSelect = quickSelect && groups.length <= 4;
   const label = categories.every(({ regionCode }) => regionCode) ? 'Регион аккаунта' : 'Регион и тип карты';
   const query = normalizeSearch(search);
@@ -82,7 +82,7 @@ export function CardCategoryPicker({ categories, categoryId, regionHelp, quickSe
   const selectedLabel = selected && <><RegionFlag code={selected.regionCode} />{selected.label}</>;
 
   return (
-    <div className="digital-panel space-y-3">
+    <div className="space-y-3">
       <fieldset className="min-w-0">
         <legend className="mb-2 text-headline-sm">{label}</legend>
         {showQuickSelect ? (

@@ -55,6 +55,7 @@ describe('InstalliosCatalogProvider', () => {
     expect(client.listApplications.mock.calls.map(([id]) => id)).toEqual(['cat_a', 'cat_b']);
     expect(apps.map((app) => app.id).sort()).toEqual(['app_ok', 'app_tg', 'app_vk']);
     expect(provider.size).toBe(3);
+    expect(await provider.listCategories()).toMatchObject([{ id: 'all', count: 3 }]);
     const telegram = apps.find((app) => app.id === 'app_tg');
     // The first non-empty icon wins, even if it comes from a later catalog.
     expect(telegram?.iconUrl).toBe('https://installios.ru/partner-assets/icons/tg.png');
@@ -119,7 +120,7 @@ describe('InstalliosCatalogProvider', () => {
       retryDelaysMs: [],
     });
 
-    expect((await provider.listCategories()).map((category) => category.id)).toEqual(['all', 'vpn', 'social', 'other']);
+    expect((await provider.listCategories()).map((category) => category.id)).toEqual(['all', 'social', 'vpn', 'other']);
     expect((await provider.listApps({ category: 'social' })).map((app) => app.id).sort()).toEqual(['app_tg', 'app_vk']);
     expect((await provider.listApps({ category: 'social', q: 'tele' })).map((app) => app.id)).toEqual(['app_tg']);
     expect(await provider.listApps({ category: 'all' })).toHaveLength(4);

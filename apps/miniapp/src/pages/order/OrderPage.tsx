@@ -2,13 +2,13 @@ import { formatRub, isPaidStatus, type OrderDto } from '@istock/shared';
 import { useCallback, useState } from 'react';
 import { Navigate, useParams } from 'react-router-dom';
 import { Page } from '../../components/layout/Page';
-import { AppIconStack } from '../../components/ui/AppIconStack';
+import { OrderArtwork } from './OrderArtwork';
 import { Badge } from '../../components/ui/Badge';
 import { Icon } from '../../components/ui/Icon';
 import { ErrorState, Skeleton } from '../../components/ui/StateViews';
 import { errorMessage } from '../../lib/api';
 import { formatOrderDate, formatOrderTitle } from '../../lib/format';
-import { ORDER_STATUS_META, isFreeOrder } from '../../lib/order-status';
+import { orderStatusMeta, isFreeOrder } from '../../lib/order-status';
 import { useMe, useOrder } from '../../lib/queries';
 import { openTelegramLink } from '../../lib/telegram';
 import { AwaitingPayment } from './AwaitingPayment';
@@ -17,11 +17,33 @@ import { DigitalDelivery } from './DigitalDelivery';
 import { PaymentClosed, isClosedStatus } from './PaymentClosed';
 
 function OrderHeader({ order }: { order: OrderDto }) {
-  const meta = ORDER_STATUS_META[order.status];
+  const meta = orderStatusMeta(order);
   const isFree = isFreeOrder(order);
+  if (order.digital) {
+    return (
+      <section className="rounded-2xl bg-surface-container p-4">
+        <div className="flex items-center gap-3">
+          <OrderArtwork order={order} />
+          <div className="min-w-0">
+            <h1 className="text-headline-sm [overflow-wrap:anywhere] [text-wrap:balance]">{formatOrderTitle(order.items)}</h1>
+            <p className="tabular mt-1 text-body-sm text-on-surface-variant">
+              Заказ #{order.id}, {formatOrderDate(order.createdAt).toLowerCase()}
+            </p>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-3">
+          {order.status === 'awaiting_payment' ? <span>К оплате</span>
+            : <Badge label={meta.label} tone={meta.tone} icon={meta.icon} />}
+          <strong className="tabular text-headline-sm">
+            {order.amountStars === undefined ? formatRub(order.amountKopecks) : `${order.amountStars} ⭐`}
+          </strong>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="flex items-center gap-space-md rounded-xl bg-surface-container-high p-space-lg shadow-md">
-      <AppIconStack items={order.items} />
+      <OrderArtwork order={order} />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <h1 className="truncate text-headline-md tracking-tight text-on-surface">{formatOrderTitle(order.items)}</h1>
         <span className="tabular text-body-sm text-on-surface-variant">
@@ -44,24 +66,17 @@ function OrderHeader({ order }: { order: OrderDto }) {
 
 function SupportRow() {
   const { data: me } = useMe();
+  if (!me) return null;
   return (
-    <section className="flex items-center gap-space-md rounded-xl bg-surface-container p-space-md">
-      <Icon name="support_agent" className="text-[24px] text-tertiary" />
-      <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-label-lg text-on-surface">Возникла трудность?</span>
-        <span className="text-body-sm text-on-surface-variant">Поддержка ответит в Telegram</span>
-      </div>
-      {me && (
-        <button
-          type="button"
-          onClick={() => openTelegramLink(me.supportUrl)}
-          className="flex h-11 shrink-0 items-center gap-1 rounded-full bg-tertiary-container/30 px-3.5 text-label-lg text-tertiary transition-transform active:scale-[0.97]"
-        >
-          Написать
-          <Icon name="chevron_right" className="text-[18px]" />
-        </button>
-      )}
-    </section>
+    <button
+      type="button"
+      onClick={() => openTelegramLink(me.supportUrl)}
+      className="flex min-h-12 items-center gap-3 rounded-xl bg-surface-container px-4 text-left text-label-lg"
+    >
+      <Icon name="support_agent" className="text-[21px] text-primary" />
+      Написать в поддержку
+      <Icon name="chevron_right" className="ml-auto text-[19px]" />
+    </button>
   );
 }
 
@@ -119,7 +134,7 @@ function OrderScreen({ id }: { id: number }) {
               <AwaitingPayment order={data} isRefreshing={isChecking} onRefresh={handleRefresh} />
             )}
             {isPaidStatus(data.status) && (data.digital
-              ? <DigitalDelivery order={data} />
+              ? <DigitalDelivery order={data} onRefresh={handleRefresh} isRefreshing={isChecking} />
               : <DeliverySteps order={data} />)}
             <SupportRow />
           </>

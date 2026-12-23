@@ -2,26 +2,21 @@ import { formatRub, type DigitalOfferDto } from '@istock/shared';
 import type { ReactNode, Ref } from 'react';
 import { Icon } from '../../components/ui/Icon';
 import { Skeleton } from '../../components/ui/StateViews';
-import type { IconName } from '../../lib/icons';
+import { ServiceBanner } from './ServiceBanner';
 import './digital-checkout.css';
 
-export function ServiceHeading({ title, description, art, icon, headingRef }: {
+export function ServiceHeading({ serviceId, title, description, art, headingRef }: {
   title: string;
   description: string;
   art?: string;
-  icon: IconName;
+  serviceId: string;
   headingRef: Ref<HTMLHeadingElement>;
 }) {
   return (
-    <header className="digital-service-heading">
-      <span className="digital-service-icon" aria-hidden="true">
-        {art ? <img src={art} alt="" width={100} height={100} /> : <Icon name={icon} />}
-      </span>
-      <div className="relative min-w-0">
-        <h1 ref={headingRef} tabIndex={-1} className="digital-scroll-target break-words text-headline-lg text-white">{title}</h1>
-        <p className="mt-1 text-body-sm text-slate-200">{description}</p>
-      </div>
-    </header>
+    <ServiceBanner serviceId={serviceId} art={art}>
+      <h1 ref={headingRef} tabIndex={-1} className="digital-scroll-target text-headline-md font-bold tracking-tight focus:outline-none max-[359px]:text-headline-sm">{title}</h1>
+      <p className="mt-1 text-body-sm text-white/90">{description}</p>
+    </ServiceBanner>
   );
 }
 export function FieldHelp({ title, children }: { title: string; children: ReactNode }) {
@@ -37,8 +32,9 @@ export function FieldHelp({ title, children }: { title: string; children: ReactN
   );
 }
 
-export function DigitalOfferPicker({ loading, offers, selected, title, art, onSelect }: {
+export function DigitalOfferPicker({ loading, offers, selected, title, art, compact, onSelect }: {
   loading: boolean;
+  compact?: boolean;
   offers?: DigitalOfferDto[];
   selected: string;
   title: string;
@@ -56,19 +52,19 @@ export function DigitalOfferPicker({ loading, offers, selected, title, art, onSe
         </div>
       )}
       {offers?.length === 0 && <p className="digital-panel text-body-sm text-on-surface-variant">Нет в наличии</p>}
-      <div className="digital-offer-grid">
+      <div className="digital-offer-grid" data-compact={compact}>
         {offers?.map(({ id, name, priceKopecks }) => (
           <label key={id} className="relative min-w-0">
             <input type="radio" name="nominal" className="peer sr-only" value={id}
               checked={selected === id} onChange={() => onSelect(id)} />
             <span className="digital-offer">
-              <span className="digital-offer-art" aria-hidden="true">
+              {!compact && <span className="digital-offer-art" aria-hidden="true">
                 {art
                   ? <img src={art} alt="" width={36} height={36} className="relative size-9 object-contain" />
                   : <Icon name="credit_card" className="relative text-[25px]" />}
-              </span>
+              </span>}
               <Icon name="check_circle" className="digital-choice-check absolute right-3 top-3 text-[19px]" />
-              <span className="break-words text-headline-sm">{name}</span>
+              <span className="break-words pr-6 text-headline-sm">{name}</span>
               <span className="mt-auto break-words text-body-md font-semibold tabular-nums text-slate-300">{formatRub(priceKopecks)}</span>
             </span>
           </label>

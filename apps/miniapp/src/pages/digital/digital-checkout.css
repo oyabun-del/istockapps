@@ -1,5 +1,5 @@
 .digital-service {
-  --checkout-accent: #a8c6ff;
+  --checkout-accent: theme('colors.primary');
   --checkout-border: #343c4d;
   --service-color: #304f88;
   --service-art: #9ebdff;
@@ -23,36 +23,6 @@
 .digital-service[data-service='pubg'] {
   --service-color: #685028;
   --service-art: #f2d594;
-}
-
-.digital-service-heading {
-  @apply relative isolate flex min-h-24 items-center gap-3.5 overflow-hidden rounded-2xl border px-4 py-4;
-  border-color: var(--checkout-border);
-  background: linear-gradient(110deg, #1a2030 20%, var(--service-color));
-}
-
-.digital-service-heading::before {
-  @apply pointer-events-none absolute -right-7 -top-20 size-56 rounded-full;
-  content: '';
-  border: 1px solid #ffffff25;
-  box-shadow: 0 0 0 24px #ffffff0a, 0 0 0 49px #ffffff07;
-}
-
-.digital-service-icon {
-  @apply relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-xl border border-white/15 bg-slate-950/45 p-2;
-  color: var(--service-art);
-}
-
-.digital-service-icon img {
-  @apply size-full object-contain;
-}
-
-.digital-service:is([data-service^='steam-'], [data-service='playstation']) .digital-service-icon img {
-  @apply object-cover object-left;
-}
-
-.digital-service-icon .material-symbols-outlined {
-  font-size: 30px;
 }
 
 .digital-panel {
@@ -80,7 +50,8 @@
 }
 
 button.digital-back {
-  color: #a8c6ff;
+  padding-inline: 0.25rem 0.75rem;
+  color: theme('colors.primary');
 }
 
 .digital-help summary {
@@ -97,7 +68,7 @@ button.digital-back {
 }
 
 .digital-offer-grid {
-  @apply grid grid-cols-2 gap-2.5;
+  @apply grid grid-cols-2 gap-3;
 }
 
 @media (min-width: 520px) {
@@ -109,6 +80,10 @@ button.digital-back {
 .digital-offer {
   @apply flex h-full min-h-32 cursor-pointer flex-col items-start gap-1.5 rounded-2xl border bg-surface-container-low p-3 motion-safe:transition-colors;
   border-color: var(--checkout-border);
+}
+
+.digital-offer-grid[data-compact='true'] .digital-offer {
+  @apply min-h-[78px] rounded-[14px];
 }
 
 .digital-offer-art {
@@ -146,7 +121,7 @@ button.digital-back {
 .digital-choice[aria-pressed='true'],
 .peer:checked + :is(.digital-offer, .digital-choice) {
   border-color: var(--checkout-accent);
-  background: #222f4b;
+  background: #192944;
 }
 
 .digital-choice-check {
@@ -165,7 +140,7 @@ button.digital-back {
 }
 
 .digital-service .digital-checkout-button {
-  @apply rounded-xl bg-[#2958ce] text-white shadow-none enabled:hover:bg-[#3162dc];
+  @apply rounded-[14px] bg-primary-container text-on-primary shadow-none;
 }
 
 .digital-checkout-action {

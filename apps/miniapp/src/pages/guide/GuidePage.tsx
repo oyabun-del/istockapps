@@ -1,10 +1,11 @@
+import { Link, useSearchParams } from 'react-router-dom';
 import { Page } from '../../components/layout/Page';
 import { SupportButton } from '../../components/SupportButton';
 import { Icon } from '../../components/ui/Icon';
 import { RichText } from '../../components/ui/RichText';
 import { SettingsPath } from '../../components/ui/SettingsPath';
 import { StepImage } from '../../components/ui/StepImage';
-import { ACTIVATION_STEPS, CRITICAL_SAFETY_RULE, FAQ, SAFETY_RULES, type GuideStep } from '../../content/guide';
+import { CARD_GUIDE, ACTIVATION_STEPS, CRITICAL_SAFETY_RULE, FAQ, SAFETY_RULES, type GuideStep } from '../../content/guide';
 import { StepCard } from '../order/StepCard';
 
 function GuideStepCard({ step, index, isLast }: { step: GuideStep; index: number; isLast: boolean }) {
@@ -88,9 +89,45 @@ function SafetyRules() {
 }
 
 export function GuidePage() {
+  const [params] = useSearchParams();
+  const cards = params.get('topic') === 'cards';
+  const topics = (
+    <nav aria-label="Темы инструкций" className="grid grid-cols-2 gap-2">
+      {['Приложения', 'Подарочные карты'].map((topic, index) => {
+        const selected = cards === (index === 1);
+        return (
+          <Link key={topic} to={index ? '/guide?topic=cards' : '/guide'} replace
+            aria-current={selected ? 'page' : undefined}
+            className={`flex min-h-11 items-center justify-center rounded-xl px-2 text-center text-label-lg ${
+              selected ? 'bg-primary-container text-on-primary' : 'bg-surface-container'
+            }`}>
+            {topic}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+  if (cards) {
+    return (
+      <Page subtitle="Инструкции" hasBackButton>
+        <div className="flex flex-col gap-4">
+          {topics}
+          <h1 className="text-headline-lg">Подарочные карты</h1>
+          {CARD_GUIDE.map(({ title, text }) => (
+            <section key={title} className="rounded-2xl bg-surface-container p-4">
+              <h2 className="mb-2 text-headline-sm">{title}</h2>
+              <p className="text-on-surface-variant">{text}</p>
+            </section>
+          ))}
+          <SupportButton />
+        </div>
+      </Page>
+    );
+  }
   return (
     <Page subtitle="Инструкции">
       <div className="flex flex-col gap-space-lg">
+        {topics}
         <section className="rounded-xl bg-surface-container-high p-space-lg">
           <h1 className="text-balance text-headline-lg tracking-tight text-on-surface">Как активировать приложение</h1>
           <p className="mt-space-md flex items-start gap-space-sm rounded-lg bg-primary/10 p-space-sm text-body-sm text-on-surface ring-1 ring-primary/40">

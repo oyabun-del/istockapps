@@ -32,15 +32,23 @@ describe('DownloadsPage', () => {
     mockOrderHistory(ORDERS);
     renderWithProviders(<DownloadsPage />);
 
-    expect(await screen.findByRole('tab', { name: 'Все (4)' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('button', { name: 'Все (4)' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByRole('article')).toHaveLength(4);
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Активные (2)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Активные (2)' }));
     // Cards leaving the list finish their exit animation first.
     await waitFor(() => expect(visibleOrders()).toEqual(['Заказ #1', 'Заказ #2']));
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Архив (2)' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Архив (2)' }));
     await waitFor(() => expect(visibleOrders()).toEqual(['Заказ #3', 'Заказ #4']));
+  });
+
+  it('opens the code from a delivered card without claiming redemption', async () => {
+    mockOrderHistory([makeOrder({ status: 'completed', digital: { kind: 'card', needsReview: false } })]);
+    renderWithProviders(<DownloadsPage />);
+    expect(await screen.findByText('Карта выдана')).toBeVisible();
+    expect(screen.getByRole('link', { name: /Открыть код/ })).toHaveAttribute('href', '/orders/7');
+    expect(screen.queryByText('Активировано')).toBeNull();
   });
 
   it('loads the next page using the server cursor', async () => {
@@ -104,7 +112,7 @@ describe('DownloadsPage', () => {
     mockOrderHistory([makeOrder({ id: 4, status: 'completed' })]);
     renderWithProviders(<DownloadsPage />);
 
-    await userEvent.click(await screen.findByRole('tab', { name: 'Активные (0)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Активные (0)' }));
 
     expect(await screen.findByText('Активных заказов нет')).toBeInTheDocument();
   });

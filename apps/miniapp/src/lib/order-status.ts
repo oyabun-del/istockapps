@@ -1,4 +1,4 @@
-import type { ActivePaymentMethod, OrderStatus, PaymentMethod } from '@istock/shared';
+import type { ActivePaymentMethod, OrderDto, OrderStatus, PaymentMethod } from '@istock/shared';
 import type { IconName } from './icons';
 
 export type Tone = 'info' | 'success' | 'warning' | 'danger' | 'neutral';
@@ -14,6 +14,20 @@ export const ORDER_STATUS_META: Record<OrderStatus, { label: string; tone: Tone;
   cancelled: { label: 'Отменён', tone: 'neutral', icon: 'cancel' },
   refunded: { label: 'Возврат', tone: 'neutral', icon: 'undo' },
 };
+
+export function orderStatusMeta(order: OrderDto) {
+  const meta = ORDER_STATUS_META[order.status];
+  if (!order.digital) return meta;
+  if (order.digital.needsReview && (order.status === 'paid' || order.status === 'completed')) {
+    return { ...ORDER_STATUS_META.paid, label: 'На проверке' };
+  }
+  if (order.status === 'paid') return { ...meta, label: 'Готовим заказ' };
+  if (order.status !== 'completed') return meta;
+  const labels = {
+    card: 'Карта выдана', topup: 'Баланс пополнен', gift: 'Подарок отправлен', stars: 'Stars зачислены',
+  };
+  return { ...meta, label: labels[order.digital.kind] };
+}
 
 type PaymentMethodMeta = { label: string; payLabel: string; icon: IconName; iconClass: string };
 

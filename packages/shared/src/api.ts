@@ -103,6 +103,7 @@ export interface PromoCheckDto {
 // ---------- Catalog ----------
 
 export interface CategoryDto {
+  count?: number;
   id: string;
   title: string;
   /** Material Symbols icon name; must be listed in apps/miniapp/src/lib/icons.ts, otherwise a fallback is shown. */

@@ -39,7 +39,7 @@ export function AppHeader({ subtitle }: Props) {
         </Link>
         <Link
           to="/profile"
-          className="flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-80"
+          className="-mr-1.5 flex h-11 w-11 items-center justify-center rounded-full transition-opacity hover:opacity-80"
           aria-label="Профиль"
         >
           <Avatar />

@@ -17,7 +17,7 @@ export function CartItemRow({ line, onRemove }: Props) {
       <Link to={`/apps/${encodeURIComponent(app.id)}`} className="flex min-w-0 flex-1 items-center gap-3">
         <AppIcon src={app.iconUrl} />
         <span className="flex min-w-0 flex-col">
-          <span className="truncate text-headline-sm text-on-surface">{app.name}</span>
+          <span className="text-label-lg [overflow-wrap:anywhere] text-on-surface">{app.name}</span>
           <span className="truncate text-body-sm text-on-surface-variant">{app.subtitle}</span>
         </span>
       </Link>
@@ -31,7 +31,7 @@ export function CartItemRow({ line, onRemove }: Props) {
         type="button"
         aria-label={`Убрать ${app.name} из корзины`}
         onClick={() => onRemove(app.id)}
-        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-all hover:bg-surface-container-high hover:text-on-surface active:scale-90"
+        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-on-surface-variant transition-all hover:bg-surface-container-high hover:text-on-surface active:scale-90"
       >
         <Icon name="close" className="text-[20px]" />
       </button>

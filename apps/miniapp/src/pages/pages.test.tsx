@@ -12,7 +12,8 @@ import { GuidePage } from './guide/GuidePage';
 
 const CATEGORIES = [
   { id: 'all', title: 'Все', icon: 'grid_view' },
-  { id: 'games', title: 'Игры', icon: 'sports_esports' },
+  { id: 'games', title: 'Игры', icon: 'sports_esports', count: 2 },
+  { id: 'banks', title: 'Банки', icon: 'account_balance', count: 1 },
 ];
 
 describe('CatalogPage', () => {
@@ -22,7 +23,7 @@ describe('CatalogPage', () => {
     vi.spyOn(api, 'apps').mockResolvedValue([SBER]);
     vi.spyOn(api, 'digitalCatalog').mockResolvedValue({
       enabled: true, kinds: ['gift', 'card'],
-      categories: [roblox],
+      categories: [roblox, { id: 'apple', name: 'Apple', section: 'app-store', regionCode: 'US' }],
     });
 
     renderWithProviders(<CatalogPage />);
@@ -31,8 +32,8 @@ describe('CatalogPage', () => {
     expect(screen.getByRole('link', { name: /Roblox/ })).toHaveAttribute('href', '/digital?service=roblox');
     expect(screen.queryByRole('link', { name: /PlayStation/ })).not.toBeInTheDocument();
     const sections = within(screen.getByRole('navigation', { name: 'Разделы каталога' }));
-    await userEvent.click(sections.getByRole('button', { name: /iOS-приложения/ }));
-    expect(screen.getByRole('heading', { name: 'iOS-приложения' })).toHaveFocus();
+    expect(sections.getAllByRole('link', { name: /App Store/ })).toHaveLength(1);
+    expect(sections.getByRole('link', { name: /Выбрать карту/ })).toHaveAttribute('href', '/digital?service=app-store');
 
     await userEvent.type(screen.getByLabelText('Поиск приложений'), 'Сбер');
     expect(screen.queryByRole('navigation', { name: 'Разделы каталога' })).not.toBeInTheDocument();
@@ -52,8 +53,31 @@ describe('CatalogPage', () => {
     expect(list.queryByText(SBER.subtitle)).not.toBeInTheDocument();
     expect(screen.getByText('1 приложение')).toBeInTheDocument();
 
-    await userEvent.click(await screen.findByRole('tab', { name: /Игры/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Категории' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Игры 2' }));
     await waitFor(() => expect(apps).toHaveBeenLastCalledWith({ q: undefined, category: 'games' }));
+  });
+
+  it('keeps the query while changing category and allows searching everywhere', async () => {
+    vi.spyOn(api, 'categories').mockResolvedValue(CATEGORIES);
+    const apps = vi.spyOn(api, 'apps').mockResolvedValue([]);
+    renderWithProviders(<CatalogPage />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Поиск приложений'), 'mine');
+    await user.click(await screen.findByRole('button', { name: 'Категории' }));
+    await user.click(screen.getByRole('button', { name: 'Игры 2' }));
+    await waitFor(() => expect(apps).toHaveBeenLastCalledWith({ q: 'mine', category: 'games' }));
+    await user.click(await screen.findByRole('button', { name: 'Искать во всех категориях' }));
+    expect(screen.getByLabelText('Поиск приложений')).toHaveValue('mine');
+    expect(screen.queryByRole('heading', { name: 'Игры' })).toBeNull();
+  });
+
+  it('clears a missing group after refresh and hides a useless category picker', async () => {
+    vi.spyOn(api, 'categories').mockResolvedValue([{ id: 'all', title: 'Все', icon: 'apps', count: 1 }]);
+    const apps = vi.spyOn(api, 'apps').mockResolvedValue([SBER]);
+    renderWithProviders(<CatalogPage />, { route: '/?category=missing&q=test', path: '/' });
+    await waitFor(() => expect(apps).toHaveBeenLastCalledWith({ q: 'test', category: undefined }));
+    expect(screen.queryByRole('button', { name: 'Категории' })).toBeNull();
   });
 
   it('shows an empty state and resets filters', async () => {
@@ -101,6 +125,7 @@ describe('CatalogPage cart', () => {
       expect(screen.getByRole('status')).toHaveTextContent('Добавьте ещё 2 приложения для скидки 750 ₽'),
     );
     const bar = screen.getByRole('link', { name: 'Корзина: 3\u00a0приложения, скидка 300\u00a0₽' });
+    expect(within(bar).getByText('Скидка 300 ₽')).toBeVisible();
     expect(within(bar).getByText('747 ₽')).toBeInTheDocument();
     expect(within(bar).getByText('447 ₽')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^Canva/ })).toHaveTextContent('99 ₽');

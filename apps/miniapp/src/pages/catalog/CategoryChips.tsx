@@ -1,49 +1,50 @@
 import type { CategoryDto } from '@istock/shared';
-import { motion } from 'motion/react';
-import { Icon } from '../../components/ui/Icon';
-import { toIconName } from '../../lib/icons';
-import { HIGHLIGHT_SPRING } from '../../lib/motion';
+import { useEffect, useRef } from 'react';
 import { hapticImpact } from '../../lib/telegram';
+import { Icon } from '../../components/ui/Icon';
 
 type Props = {
-  categories: CategoryDto[];
+  categories: readonly CategoryDto[];
   activeId: string;
   onSelect: (id: string) => void;
+  onClose: () => void;
 };
 
-export function CategoryChips({ categories, activeId, onSelect }: Props) {
-  if (categories.length === 0) return null;
+export function CategoryChips({ categories, activeId, onSelect, onClose }: Props) {
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    close.current?.focus({ preventScroll: true });
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [onClose]);
 
   return (
-    <div role="tablist" aria-label="Категории" className="-mx-margin flex items-center gap-1.5 overflow-x-auto px-margin">
-      {categories.map((category) => {
-        const isActive = category.id === activeId;
-        return (
-          <button
-            key={category.id}
-            type="button"
-            role="tab"
-            aria-selected={isActive}
-            onClick={() => {
-              hapticImpact('light');
-              onSelect(category.id);
-            }}
-            className={`relative flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-label-md transition-[color,transform] duration-200 before:absolute before:inset-x-0 before:inset-y-1.5 before:rounded-full before:bg-surface-container-low focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary active:scale-95 ${
-              isActive ? 'text-on-primary-container' : 'text-on-surface-variant hover:text-on-surface'
-            }`}
-          >
-            {isActive && (
-              <motion.span
-                layoutId="category-active"
-                transition={HIGHLIGHT_SPRING}
-                className="absolute inset-x-0 inset-y-1.5 rounded-full bg-primary-container"
-              />
-            )}
-            <Icon name={toIconName(category.icon)} className="relative text-[16px]" />
-            <span className="relative">{category.title}</span>
-          </button>
-        );
-      })}
-    </div>
+    <section aria-labelledby="category-title">
+      <button ref={close} type="button" onClick={onClose} className="flex min-h-11 items-center gap-2 text-label-lg text-primary">
+        <Icon name="arrow_back" className="text-[20px]" />К каталогу
+      </button>
+      <h1 id="category-title" className="mb-4 text-headline-lg">Категории приложений</h1>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2.5">
+        {categories.map(({ id, title, count }) => {
+          const selected = id === activeId;
+          const all = id === 'all';
+          return (
+            <button type="button" key={id} aria-pressed={selected}
+              onClick={() => { hapticImpact('light'); onSelect(id); }}
+              className={`flex min-h-[54px] items-center gap-1.5 rounded-[14px] px-3 py-2 text-left text-label-lg max-[359px]:px-2 max-[359px]:text-body-sm ${
+                all ? 'col-span-2' : ''
+              } ${selected ? 'bg-primary-container/20 text-primary ring-1 ring-inset ring-primary' : 'bg-surface-container hover:bg-surface-container-high'}`}>
+              {all && <Icon name="apps" className="text-[20px]" />}
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{all ? 'Все приложения' : title}</span>
+              {count !== undefined && <span className="tabular text-body-sm font-normal text-on-surface-variant">{count}</span>}
+              {selected && <Icon name="check_circle" className="text-[17px]" />}
+            </button>
+          );
+        })}
+      </div>
+    </section>
   );
 }

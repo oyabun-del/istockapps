@@ -18,7 +18,7 @@ type Tab = {
   empty: { title: string; text: string };
 };
 
-const NO_ORDERS = { title: 'Покупок пока нет', text: 'Выберите приложение в каталоге. После оплаты оно появится здесь.' };
+const NO_ORDERS = { title: 'Покупок пока нет', text: 'Здесь появятся приложения, карты и пополнения из каталога.' };
 
 const TABS: readonly Tab[] = [
   { id: 'all', label: 'Все', empty: NO_ORDERS },
@@ -30,7 +30,7 @@ const TABS: readonly Tab[] = [
   {
     id: 'archive',
     label: 'Архив',
-    empty: { title: 'Архив пуст', text: 'Сюда попадают активированные и закрытые заказы.' },
+    empty: { title: 'Архив пуст', text: 'Сюда попадают выполненные и закрытые заказы.' },
   },
 ];
 
@@ -43,7 +43,7 @@ function resolveTab(value: string | null): Tab {
 
 function TabBar({ active, counts, onSelect }: { active: TabId; counts: OrderHistoryCounts; onSelect: (id: TabId) => void }) {
   return (
-    <div role="tablist" aria-label="Фильтр заказов" className="grid grid-cols-3 gap-1 rounded-full bg-surface-container-lowest p-1">
+    <div role="group" aria-label="Фильтр заказов" className="grid grid-cols-3 gap-1 rounded-full bg-surface-container-lowest p-1">
       {TABS.map((tab) => {
         const isActive = tab.id === active;
         const count = counts[tab.id];
@@ -51,13 +51,12 @@ function TabBar({ active, counts, onSelect }: { active: TabId; counts: OrderHist
           <button
             key={tab.id}
             type="button"
-            role="tab"
-            aria-selected={isActive}
+            aria-pressed={isActive}
             onClick={() => {
               hapticImpact('light');
               onSelect(tab.id);
             }}
-            className={`relative h-9 rounded-full text-label-lg transition-colors ${
+            className={`relative min-h-11 rounded-full text-label-lg transition-colors ${
               isActive ? 'text-on-surface' : 'text-on-surface-variant hover:text-on-surface'
             }`}
           >
@@ -68,7 +67,7 @@ function TabBar({ active, counts, onSelect }: { active: TabId; counts: OrderHist
                 className="absolute inset-0 rounded-full bg-surface-container-high shadow-sm"
               />
             )}
-            <span className="tabular relative">{`${tab.label} (${count})`}</span>
+            <span className="tabular relative text-body-sm font-semibold">{`${tab.label} (${count})`}</span>
           </button>
         );
       })}
@@ -91,9 +90,9 @@ export function DownloadsPage() {
   const selectTab = (id: TabId) => setParams(id === 'all' ? {} : { tab: id }, { replace: true });
 
   return (
-    <Page subtitle="Мои загрузки">
-      <h1 className="mt-space-xs text-headline-lg tracking-tight text-on-surface">Мои загрузки</h1>
-      <p className="mb-space-lg mt-1 text-body-sm text-on-surface-variant">Заказы, логины и коды для активации</p>
+    <Page subtitle="Заказы">
+      <h1 className="mt-space-xs text-headline-lg tracking-tight text-on-surface">Заказы</h1>
+      <p className="mb-space-lg mt-1 text-body-sm text-on-surface-variant">Приложения, подарочные карты и пополнения</p>
 
       {orders.isPending && (
         <div className="flex flex-col gap-space-md">

@@ -1,6 +1,9 @@
 import { discountTierFor, type AppDto } from '@istock/shared';
 import { useQuery } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useLocation, useSearchParams } from 'react-router-dom';
+import { Icon } from '../../components/ui/Icon';
+import { showBackButton } from '../../lib/telegram';
 import { CartBar } from '../../components/cart/CartBar';
 import { Page } from '../../components/layout/Page';
 import { ErrorState, EmptyState, Skeleton } from '../../components/ui/StateViews';
@@ -19,16 +22,31 @@ const SEARCH_DEBOUNCE_MS = 300;
 const ALL_CATEGORY = 'all';
 const SKELETON_ROWS = 4;
 
+// Restore the previous list when returning from a product, even across lazy route mounts.
+let previousList: { key: string; top: number } | undefined;
+
 export function CatalogPage() {
-  const [search, setSearch] = useState('');
-  const [category, setCategory] = useState(ALL_CATEGORY);
+  const { key } = useLocation();
+  const [params, setParams] = useSearchParams();
+  const category = params.get('category') || ALL_CATEGORY;
+  const search = params.get('q') ?? '';
+  const [choosing, setChoosing] = useState(false);
+  const categoriesButton = useRef<HTMLButtonElement>(null);
+  const closing = useRef(false);
+  const returnTop = useRef(0);
+  const updateFilters = useCallback((id: string, q: string) => {
+    const next = new URLSearchParams();
+    if (id !== ALL_CATEGORY) next.set('category', id);
+    if (q) next.set('q', q);
+    setParams(next, { replace: true });
+  }, [setParams]);
   const appsHeading = useRef<HTMLHeadingElement>(null);
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
   const isBrowsing = !search.trim() && category === ALL_CATEGORY;
 
   const query = { q: debouncedSearch || undefined, category: category === ALL_CATEGORY ? undefined : category };
-  const categories = useQuery({ queryKey: queryKeys.categories, queryFn: api.categories, staleTime: Infinity });
-  const apps = useQuery({ queryKey: queryKeys.apps(query), queryFn: () => api.apps(query), placeholderData: (prev) => prev });
+  const categories = useQuery({ queryKey: queryKeys.categories, queryFn: api.categories, staleTime: 30_000 });
+  const apps = useQuery({ queryKey: queryKeys.apps(query), queryFn: () => api.apps(query), staleTime: 30_000 });
   const digital = useQuery({ queryKey: ['digital-catalog'], queryFn: api.digitalCatalog, staleTime: 60_000 });
   const storefront = storefrontSections(digital.data);
 
@@ -40,30 +58,82 @@ export function CatalogPage() {
     else addToCart(app);
   };
 
-  const resetFilters = () => {
-    setSearch('');
-    setCategory(ALL_CATEGORY);
+  const groups = categories.data ?? [];
+  const selected = groups.find((group) => group.id === category);
+  const allCount = groups.find((group) => group.id === ALL_CATEGORY)?.count;
+  const filtered = category !== ALL_CATEGORY;
+  const resetFilters = () => updateFilters(ALL_CATEGORY, '');
+  const closePicker = useCallback(() => {
+    closing.current = true;
+    setChoosing(false);
+  }, []);
+
+  useEffect(() => {
+    if (!categories.isSuccess) return;
+    if (filtered && !selected) updateFilters(ALL_CATEGORY, search);
+    if (choosing && groups.length < 2) closePicker();
+  }, [categories.isSuccess, filtered, selected, groups.length, choosing, closePicker, search, updateFilters]);
+
+  useEffect(() => {
+    if (choosing) return showBackButton(closePicker);
+    if (!isBrowsing) return showBackButton(() => updateFilters(ALL_CATEGORY, ''));
+    return undefined;
+  }, [choosing, closePicker, isBrowsing, updateFilters]);
+
+  useLayoutEffect(() => {
+    if (choosing) {
+      if (window.scrollY) window.scrollTo(0, 0);
+    } else if (closing.current) {
+      closing.current = false;
+      categoriesButton.current?.focus({ preventScroll: true });
+      if (returnTop.current) window.scrollTo(0, returnTop.current);
+    } else if (previousList?.key === key && apps.data) {
+      if (previousList.top) window.scrollTo(0, previousList.top);
+      previousList = undefined;
+    }
+  }, [choosing, key, apps.data]);
+
+  const choose = (id: string) => {
+    setChoosing(false);
+    updateFilters(id, id === ALL_CATEGORY ? '' : search);
+    if (window.scrollY) window.scrollTo(0, 0);
+    requestAnimationFrame(() => appsHeading.current?.focus({ preventScroll: true }));
   };
 
-  const goToApps = () => {
-    appsHeading.current?.focus({ preventScroll: true });
-    appsHeading.current?.scrollIntoView?.({ block: 'start' });
-  };
+  if (choosing) {
+    return (
+      <Page subtitle="Категории">
+        <CategoryChips categories={groups} activeId={category} onClose={closePicker} onSelect={choose} />
+      </Page>
+    );
+  }
 
   return (
     <Page subtitle="Каталог">
-      <h1 className="sr-only">Каталог</h1>
-      <div className="flex flex-col gap-space-md">
-        <SearchBar value={search} onChange={setSearch} />
-        <CategoryChips categories={categories.data ?? []} activeId={category} onSelect={setCategory} />
-      </div>
-      {isBrowsing && <CatalogServiceLinks {...storefront} onAppsClick={goToApps} />}
-      <div className="mt-space-xl flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
-        <h2 ref={appsHeading} tabIndex={-1}
-          className="flex scroll-mt-[calc(4rem+var(--tg-content-safe-area-inset-top,0px))] items-center gap-2 text-headline-sm focus:outline-none before:h-4 before:w-1 before:rounded-full before:bg-primary">
-          {search.trim() ? 'Результаты поиска' : 'iOS-приложения'}
+      <h1 className={isBrowsing ? 'mb-3 text-headline-lg tracking-tight' : 'sr-only'}>Каталог</h1>
+      {isBrowsing && <CatalogServiceLinks {...storefront} />}
+      <div className="mb-1 flex flex-wrap items-center justify-between gap-x-2">
+        <h2 ref={appsHeading} tabIndex={-1} className="text-headline-sm focus:outline-none">
+          {filtered ? selected?.title ?? 'Приложения' : search.trim() ? 'Результаты поиска' : 'iOS-приложения'}
         </h2>
-        {apps.data && <span className="text-label-md text-on-surface-variant">{formatAppCount(apps.data.length)}</span>}
+        {groups.length > 1 && (
+          <button type="button" ref={categoriesButton}
+            onClick={() => { returnTop.current = window.scrollY; setChoosing(true); }}
+            className="flex min-h-11 items-center gap-1 text-body-sm font-semibold text-primary">
+            Категории <Icon name="grid_view" className="text-[17px]" />
+          </button>
+        )}
+      </div>
+      <SearchBar value={search} onChange={(value) => updateFilters(category, value)} filtered={filtered} />
+      {categories.isError && <button type="button" className="min-h-11 text-primary"
+        onClick={() => void categories.refetch()}>Повторить загрузку категорий</button>}
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2 text-body-sm">
+        {apps.data && <span className="text-on-surface-variant">{formatAppCount(apps.data.length)}</span>}
+        {filtered && (
+          <button type="button" onClick={resetFilters} className="min-h-11 font-semibold text-primary">
+            Показать все{allCount !== undefined ? ` ${allCount}` : ''}
+          </button>
+        )}
       </div>
 
       <section aria-label="Список приложений" aria-busy={apps.isFetching} className="mt-space-sm space-y-space-md">
@@ -78,15 +148,24 @@ export function CatalogPage() {
             title="Ничего не нашли"
             text="Попробуйте другой запрос или напишите в поддержку, и мы добавим нужное приложение."
             action={
-              <button type="button" onClick={resetFilters} className="text-label-lg text-primary">
-                Сбросить фильтры
-              </button>
+              <div className="flex flex-col">
+                {filtered && search.trim() && (
+                  <button type="button" onClick={() => updateFilters(ALL_CATEGORY, search)} className="min-h-11 text-label-lg text-primary">
+                    Искать во всех категориях
+                  </button>
+                )}
+                <button type="button" onClick={resetFilters} className="min-h-11 text-label-lg text-primary">
+                  Сбросить фильтры
+                </button>
+              </div>
             }
           />
         )}
 
         {!!apps.data?.length && (
-          <ul className="space-y-space-md">
+          <ul className="space-y-2" onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('a')) previousList = { key, top: window.scrollY };
+          }}>
             {apps.data.map((app) => (
               <li key={app.id}>
                 <AppRow app={app} isInCart={cartIds.includes(app.id)} discountPerItemKopecks={discountPerItemKopecks}

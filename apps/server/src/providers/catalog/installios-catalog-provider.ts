@@ -119,7 +119,7 @@ export class InstalliosCatalogProvider implements CatalogProvider {
         .sort((a, b) => a.name.localeCompare(b.name, 'ru-RU'));
       this.apps = apps;
       this.byId = new Map(apps.map((app) => [app.id, app]));
-      this.categories = visibleCategories(new Set(apps.map((app) => app.categoryId)));
+      this.categories = visibleCategories(apps);
       const uncategorized = apps.filter((app) => app.categoryId === OTHER_CATEGORY).map((app) => app.name);
       // Names only when the list changed, so the 5-minute refresh does not repeat them.
       const uncategorizedKey = uncategorized.join('\n');

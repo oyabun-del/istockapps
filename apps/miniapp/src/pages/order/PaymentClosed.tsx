@@ -77,11 +77,11 @@ type Props = {
 
 function OrderItems({ order }: { order: OrderDto }) {
   return (
-    <ul aria-label="Приложения заказа" className="flex flex-col gap-space-xs">
+    <ul aria-label={order.digital ? 'Состав заказа' : 'Приложения заказа'} className="flex flex-col gap-space-xs">
       {order.items.map((item) => (
         <li key={item.id} className="flex items-center gap-space-md rounded-lg bg-surface-container-high p-space-md">
           <AppIcon src={item.iconUrl} size={order.items.length > 1 ? 'sm' : 'md'} />
-          <span className="min-w-0 flex-1 truncate text-headline-sm text-on-surface">{item.name}</span>
+          <span className="min-w-0 flex-1 text-headline-sm text-on-surface [overflow-wrap:anywhere]">{item.name}</span>
           <span className="tabular text-headline-sm text-on-surface">
             {formatRub(item.priceKopecks - item.discountKopecks)}
           </span>
@@ -145,7 +145,7 @@ export function PaymentClosed({ order, status }: Props) {
           <button
             type="button"
             onClick={reorder}
-            className="flex h-12 items-center justify-center gap-2 rounded-full bg-primary-container text-label-lg text-on-primary shadow-lg shadow-primary-container/25 transition-transform active:scale-[0.97]"
+            className="flex h-12 items-center justify-center gap-2 rounded-[14px] bg-primary-container text-label-lg text-on-primary transition-transform active:scale-[0.97]"
           >
             <Icon name="refresh" className="text-[20px]" />
             Оформить заново

@@ -138,7 +138,7 @@ type RulesConsentProps = {
 /** No refund for a skipped step or a missed deadline: the buyer agrees to it before paying. */
 function RulesConsent({ limits, isAccepted, onChange }: RulesConsentProps) {
   return (
-    <section aria-labelledby="rules-heading" className="flex flex-col gap-2.5 rounded-xl bg-warning/10 p-3.5">
+    <section aria-labelledby="rules-heading" className="flex flex-col gap-2 rounded-2xl bg-surface-container p-4">
       <h2 id="rules-heading" className="flex items-center gap-2 text-label-lg text-warning">
         <Icon name="schedule" className="shrink-0 text-[18px]" />
         Сроки и условия выдачи
@@ -151,7 +151,7 @@ function RulesConsent({ limits, isAccepted, onChange }: RulesConsentProps) {
         </Link>
         . {RULES_CONSEQUENCE}
       </p>
-      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg bg-surface-container p-3">
+      <label className="mt-1 flex min-h-11 cursor-pointer items-start gap-2.5 border-t border-white/10 pt-3">
         <input
           type="checkbox"
           checked={isAccepted}

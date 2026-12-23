@@ -75,13 +75,20 @@ it('groups regional card types, searches by country, and quotes only the newly s
   const user = userEvent.setup();
   renderWithProviders(<DigitalPage />, { route: '/digital?service=app-store', path: '/digital' });
 
+  await user.click(await screen.findByRole('button', { name: 'Выберите регион' }));
+  expect(offers).not.toHaveBeenCalled();
+  expect(screen.queryByRole('radio')).toBeNull();
+  await user.click(screen.getByRole('button', { name: 'США' }));
   await user.click(await screen.findByRole('radio', { name: /Номинал/ }));
+  await user.click(screen.getByRole('button', { name: 'Проверить цену' }));
+  expect(await screen.findByRole('region', { name: 'Итого' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'США' }));
   await user.type(screen.getByRole('searchbox', { name: 'Поиск по регионам' }), 'UK');
   const result = screen.getByRole('button', { name: 'Великобритания' });
   expect(result.querySelector('img')).toHaveAttribute('src', expect.stringContaining('gb.svg'));
   expect(screen.queryByRole('button', { name: 'Япония' })).not.toBeInTheDocument();
   await user.click(result);
+  expect(screen.queryByRole('region', { name: 'Итого' })).toBeNull();
   const types = screen.getByRole('combobox', { name: 'Тип карты' });
   expect(within(types).getAllByRole('option')).toHaveLength(2);
   expect(await screen.findByRole('radio', { name: /Номинал/ })).not.toBeChecked();

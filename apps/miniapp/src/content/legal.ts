@@ -2,8 +2,21 @@ import { LEGAL_DOC_IDS, LEGAL_PATHS, type LegalDocId, type SellerDto } from '@is
 import { PRIVACY_SECTIONS, PRIVACY_TITLE, privacyIntro } from './privacy';
 import { TERMS_SECTIONS, TERMS_TITLE, termsIntro } from './terms';
 
-/** Change together with the texts in terms.ts and privacy.ts. */
-export const LEGAL_EDITION = '23 ноября 2026 г.';
+/** Update when the documents or the seller details change. */
+export const LEGAL_EDITION = '23 декабря 2026 г.';
+
+export const SELLER_DETAILS = [
+  ['Наименование', 'ИНДИВИДУАЛЬНЫЙ ПРЕДПРИНИМАТЕЛЬ МУСАЕВА ПАТИМАТ МАГОМЕДОВНА'],
+  ['Юридический адрес ИП', '367032, РОССИЯ, РЕСП ДАГЕСТАН, Г МАХАЧКАЛА, УЛ МАГОМЕТА ГАДЖИЕВА, Д 160, КВ 22'],
+  ['ИНН', '056012574193'],
+  ['ОГРНИП', '326050000130292'],
+  ['Расчётный счёт', '40802810600010033347'],
+  ['Банк', 'АО «ТБанк»'],
+  ['ИНН банка', '7710140679'],
+  ['БИК банка', '044525974'],
+  ['Корреспондентский счёт банка', '30101810145250000974'],
+  ['Юридический адрес банка', '127287, г. Москва, ул. Хуторская 2-я, д. 38А, стр. 26'],
+] as const;
 
 export { LEGAL_PATHS, type LegalDocId };
 

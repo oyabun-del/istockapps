@@ -6,6 +6,7 @@ import {
   LEGAL_EDITION,
   LEGAL_PATHS,
   LEGAL_TITLES,
+  SELLER_DETAILS,
   isLegalDocId,
   legalDocument,
   type LegalDocId,
@@ -28,7 +29,25 @@ function Section({ section }: { section: LegalSection }) {
   );
 }
 
-function SellerDetails({ seller }: { seller: SellerDto | null }) {
+function SellerDetails() {
+  return (
+    <section aria-labelledby="details-heading" className="rounded-xl bg-surface-container-high p-space-lg">
+      <h2 id="details-heading" className="text-headline-sm text-on-surface">
+        Реквизиты ИП
+      </h2>
+      <dl className="mt-space-md flex flex-col gap-space-sm">
+        {SELLER_DETAILS.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-label-md text-on-surface-variant">{label}</dt>
+            <dd className="select-text text-body-sm tabular-nums text-on-surface [overflow-wrap:anywhere]">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </section>
+  );
+}
+
+function SellerContacts({ seller }: { seller: SellerDto | null }) {
   return (
     <section aria-labelledby="seller-heading" className="flex flex-col gap-1 rounded-xl bg-surface-container-high p-space-lg">
       <h2 id="seller-heading" className="mb-1 text-headline-sm text-on-surface">
@@ -69,7 +88,8 @@ export function LegalPage() {
           <Section key={section.title} section={section} />
         ))}
 
-        {me && <SellerDetails seller={me.seller} />}
+        <SellerDetails />
+        {me && <SellerContacts seller={me.seller} />}
 
         <Link
           to={LEGAL_PATHS[otherDoc]}
